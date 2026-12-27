@@ -1,0 +1,82 @@
+package com.nafees.carhome
+
+import android.content.Intent
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+class SettingsActivity : BaseActivity() {
+    override val screenTitle = "Settings"
+
+    private fun option(parent: LinearLayout, title: String, key: String, default: String, values: List<Pair<String, String>>, recreateOnChange: Boolean = false) {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.addView(label(title, 18f, pal.text), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val b = label("", 17f, pal.text, true)
+        b.gravity = Gravity.CENTER
+        b.background = pressable(pal.card, pal.accent, 12)
+        b.setPadding(dp(18), dp(10), dp(18), dp(10))
+        fun refresh() {
+            val cur = Prefs.get(this).getString(key, default) ?: default
+            b.text = values.firstOrNull { it.first == cur }?.second ?: values[0].second
+        }
+        refresh()
+        b.setOnClickListener {
+            val cur = Prefs.get(this).getString(key, default) ?: default
+            val idx = values.indexOfFirst { it.first == cur }
+            val next = values[(idx + 1) % values.size].first
+            Prefs.get(this).edit().putString(key, next).apply()
+            if (recreateOnChange) recreate() else refresh()
+        }
+        row.addView(b, LinearLayout.LayoutParams(dp(220), LinearLayout.LayoutParams.WRAP_CONTENT))
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.setMargins(0, dp(5), 0, dp(5))
+        parent.addView(row, lp)
+    }
+
+    private fun action(parent: LinearLayout, text: String, onClick: () -> Unit) {
+        val b: TextView = label(text, 17f, pal.text, true)
+        b.gravity = Gravity.CENTER
+        b.background = pressable(pal.card, pal.accent, 12)
+        b.setPadding(dp(18), dp(12), dp(18), dp(12))
+        b.setOnClickListener { onClick() }
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.setMargins(0, dp(5), 0, dp(5))
+        parent.addView(b, lp)
+    }
+
+    override fun buildContent(): View {
+        val sv = ScrollView(this)
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(20), dp(4), dp(20), dp(16))
+        option(col, "Theme", "theme", "auto", listOf("auto" to "Auto day/night", "day" to "Always day", "night" to "Always night", "amoled" to "Black"), true)
+        option(col, "Speed unit", "units", "kmh", listOf("kmh" to "km/h", "mph" to "mph"))
+        option(col, "Speedometer top speed", "gauge_max_s", "240", listOf("160" to "160", "200" to "200", "240" to "240", "300" to "300"))
+        option(col, "Keep screen on while open", "keep_on_s", "on", listOf("on" to "On", "off" to "Off"))
+        action(col, "Show song titles on the Music screen (notification access)") {
+            safeStart(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        action(col, "Forget the saved OBD2 adapter") {
+            Prefs.get(this).edit().remove("obd_addr").apply()
+            Obd.disconnect()
+            toast("Adapter forgotten")
+        }
+        sv.addView(col)
+        return sv
+    }
+
+    override fun onPause() {
+        // gauge_max and keep_on are stored as numbers/booleans elsewhere; mirror the text options here
+        val p = Prefs.get(this)
+        p.edit()
+            .putInt("gauge_max", (p.getString("gauge_max_s", "240") ?: "240").toIntOrNull() ?: 240)
+            .putBoolean("keep_on", p.getString("keep_on_s", "on") != "off")
+            .apply()
+        super.onPause()
+    }
+}
