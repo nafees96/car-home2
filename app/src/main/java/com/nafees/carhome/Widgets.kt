@@ -3,6 +3,9 @@ package com.nafees.carhome
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Path
+import android.graphics.SweepGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -23,7 +26,7 @@ import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Round gauge in three looks: arc, digital (just the number) and ring. */
+/** Round gauge in three looks: arc, digital (just the number) and ring. Glows in the accent colour, turns red over the speed alert. */
 class GaugeView(ctx: Context) : View(ctx) {
     var value = 0f
     var max = 240f
@@ -34,6 +37,7 @@ class GaugeView(ctx: Context) : View(ctx) {
     var trackColor = 0
     var textColor = 0
     var subColor = 0
+    var warnAt = 0f        // show in red above this value (0 = never)
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun onDraw(c: Canvas) {
@@ -43,39 +47,136 @@ class GaugeView(ctx: Context) : View(ctx) {
         val cx = w / 2f
         val cy = h / 2f
         val stroke = max1(s * 0.07f)
-        val r = s / 2f - stroke
+        val r = s / 2f - stroke * 1.6f
         val rect = RectF(cx - r, cy - r, cx + r, cy + r)
         val frac = (value / max).coerceIn(0f, 1f)
+        val warn = warnAt > 0f && value > warnAt
+        val col = if (warn) 0xFFFF4D4D.toInt() else arcColor
         if (style != 1) {
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = stroke
-            p.strokeCap = Paint.Cap.ROUND
-            p.color = trackColor
             val start = if (style == 2) -90f else 135f
             val sweep = if (style == 2) 360f else 270f
+            p.style = Paint.Style.STROKE
+            p.strokeCap = Paint.Cap.ROUND
+            p.strokeWidth = stroke
+            p.shader = null
+            p.color = trackColor
             c.drawArc(rect, start, sweep, false, p)
+            if (style == 0) {   // fine tick marks outside the arc
+                p.strokeCap = Paint.Cap.BUTT
+                p.strokeWidth = max(1f, s * 0.008f)
+                p.color = subColor and 0x00FFFFFF or 0x66000000
+                for (i in 0..20) {
+                    val ang = Math.toRadians((start + sweep * i / 20f).toDouble())
+                    val len = if (i % 5 == 0) stroke * 0.9f else stroke * 0.45f
+                    val r1 = r + stroke * 0.8f
+                    c.drawLine(cx + (r1 * Math.cos(ang)).toFloat(), cy + (r1 * Math.sin(ang)).toFloat(),
+                        cx + ((r1 + len) * Math.cos(ang)).toFloat(), cy + ((r1 + len) * Math.sin(ang)).toFloat(), p)
+                }
+                p.strokeCap = Paint.Cap.ROUND
+                p.strokeWidth = stroke
+            }
             if (frac > 0.005f) {
-                p.color = arcColor
+                // soft glow underneath, then the bright gradient arc
+                p.strokeWidth = stroke * 2.1f
+                p.color = col and 0x00FFFFFF or 0x30000000
                 c.drawArc(rect, start, sweep * frac, false, p)
+                p.strokeWidth = stroke
+                val dim = (col and 0x00FFFFFF) or 0x66000000
+                val sh = SweepGradient(cx, cy, intArrayOf(dim, col, col), floatArrayOf(0f, (sweep / 360f).coerceAtMost(0.99f), 1f))
+                val m = Matrix()
+                m.postRotate(start, cx, cy)
+                sh.setLocalMatrix(m)
+                p.shader = sh
+                c.drawArc(rect, start, sweep * frac, false, p)
+                p.shader = null
             }
         }
         p.style = Paint.Style.FILL
         p.textAlign = Paint.Align.CENTER
-        p.color = textColor
-        p.typeface = Typeface.DEFAULT_BOLD
+        p.color = if (warn) col else textColor
+        p.typeface = Typeface.create("sans-serif-light", Typeface.BOLD)
         p.textSize = s * (if (style == 1) 0.42f else 0.30f)
         c.drawText(value.toInt().toString(), cx, cy + s * 0.08f, p)
         p.color = subColor
         p.typeface = Typeface.DEFAULT
-        p.textSize = s * 0.075f
+        p.letterSpacing = 0.1f
+        p.textSize = s * 0.07f
         c.drawText(unit, cx, cy + s * 0.22f, p)
         if (title.isNotEmpty()) {
-            p.textSize = s * 0.08f
+            p.textSize = s * 0.07f
             c.drawText(title, cx, cy - s * (if (style == 1) 0.28f else 0.22f), p)
         }
+        p.letterSpacing = 0f
     }
 
     private fun max1(v: Float): Float = if (v < 4f) 4f else v
+    private fun max(a: Float, b: Float): Float = if (a > b) a else b
+}
+
+/** A compass needle that follows the direction of travel. */
+class CompassView(ctx: Context) : View(ctx) {
+    var heading = 0f
+    var ringColor = 0
+    var needleColor = 0
+    var textColor = 0
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onDraw(c: Canvas) {
+        val s = min(width, height).toFloat()
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = s / 2f - s * 0.06f
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = s * 0.025f
+        p.color = ringColor
+        c.drawCircle(cx, cy, r, p)
+        c.save()
+        c.rotate(-heading, cx, cy)
+        p.style = Paint.Style.FILL
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = s * 0.11f
+        p.color = textColor
+        p.typeface = Typeface.DEFAULT_BOLD
+        c.drawText("N", cx, cy - r + s * 0.14f, p)
+        c.drawText("S", cx, cy + r - s * 0.05f, p)
+        c.drawText("E", cx + r - s * 0.08f, cy + s * 0.04f, p)
+        c.drawText("W", cx - r + s * 0.08f, cy + s * 0.04f, p)
+        val path = Path()
+        path.moveTo(cx, cy - r * 0.62f)
+        path.lineTo(cx - s * 0.05f, cy)
+        path.lineTo(cx + s * 0.05f, cy)
+        path.close()
+        p.color = needleColor
+        c.drawPath(path, p)
+        c.restore()
+        p.color = textColor
+        p.textSize = s * 0.15f
+        c.drawText(heading.toInt().toString() + "\u00B0", cx, cy + s * 0.10f, p)
+    }
+}
+
+/** Animated bars that dance while music plays. */
+class EqView(ctx: Context) : View(ctx) {
+    var playing = false
+    var barColor = 0
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val hs = FloatArray(18) { 0.1f }
+    private val rnd = java.util.Random()
+
+    override fun onDraw(c: Canvas) {
+        val n = hs.size
+        val gap = width / (n * 4f)
+        val bw = (width - gap * (n + 1)) / n
+        p.color = barColor
+        for (i in 0 until n) {
+            val target = if (playing) 0.15f + rnd.nextFloat() * 0.85f else 0.06f
+            hs[i] += (target - hs[i]) * 0.25f
+            val bh = height * hs[i]
+            val x = gap + i * (bw + gap)
+            c.drawRoundRect(x, height - bh, x + bw, height.toFloat(), bw / 2f, bw / 2f, p)
+        }
+        if (playing) postInvalidateDelayed(50)
+    }
 }
 
 /** Swipeable pages that snap to a whole page. */
@@ -163,7 +264,9 @@ object Widgets {
         WDef("apps", "Pinned apps", listOf(Pair(4, 1), Pair(2, 1))),
         WDef("aa", "Android Auto (Headunit)", listOf(Pair(1, 1), Pair(2, 1))),
         WDef("nav", "Navigate", listOf(Pair(1, 1), Pair(2, 1))),
-        WDef("obd", "Car data", listOf(Pair(1, 1), Pair(2, 1)))
+        WDef("obd", "Car data", listOf(Pair(1, 1), Pair(2, 1))),
+        WDef("compass", "Compass & altitude", g),
+        WDef("eq", "Music equalizer", listOf(Pair(2, 1), Pair(4, 1), Pair(1, 1)))
     )
 
     const val DEFAULT_LAYOUT = "speed:2x2,clock:2x1,music:2x1,rpm:2x2,trip:2x1,engine:2x1,weather:2x1,aa:1x1,nav:1x1,obd:1x1,apps:4x1"
@@ -250,8 +353,31 @@ object Widgets {
             "speed" -> {
                 val gmax = Prefs.get(a).getInt("gauge_max", 240).toFloat()
                 val w = gauge(a, pal, "SPEED", if (imp) "mph" else "km/h", gmax) { val k = Trip.shownKmh(); if (imp) k * 0.621371f else k }
+                val limit = (Prefs.get(a).getString("speed_alert", "0") ?: "0").toFloatOrNull() ?: 0f
+                ((w.view as FrameLayout).getChildAt(0) as GaugeView).warnAt = limit
                 w.view.setOnClickListener { a.open(DashboardActivity::class.java) }
                 w
+            }
+            "compass" -> {
+                val card = card(a, pal)
+                val cv = CompassView(a)
+                cv.ringColor = pal.accent
+                cv.needleColor = pal.accent
+                cv.textColor = pal.text
+                card.addView(cv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                WView(card) { cv.heading = Trip.bearing; cv.invalidate() }
+            }
+            "eq" -> {
+                val card = card(a, pal)
+                val ev = EqView(a)
+                ev.barColor = pal.accent
+                card.addView(ev, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                var was = false
+                WView(card) {
+                    val pl = NowPlaying.playing(a)
+                    ev.playing = pl
+                    if (pl != was) { was = pl; ev.invalidate() }
+                }
             }
             "rpm" -> gauge(a, pal, "RPM", "rpm", 7000f) { if (Obd.connected() && Obd.rpm >= 0) Obd.rpm.toFloat() else 0f }
             "coolant" -> gauge(a, pal, "COOLANT", "\u00B0C", 130f) { if (Obd.connected() && Obd.coolant > -100) Obd.coolant.toFloat() else 0f }

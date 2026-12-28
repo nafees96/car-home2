@@ -27,6 +27,13 @@ class MediaActivity : BaseActivity() {
     private lateinit var playBtn: TextView
     private lateinit var artView: android.widget.ImageView
     private var lastArt: android.graphics.Bitmap? = null
+    private lateinit var seek: android.widget.SeekBar
+    private lateinit var posTv: TextView
+    private lateinit var durTv: TextView
+    private var dragging = false
+    private var trackLen = 0L
+
+    private fun fmt(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return "%d:%02d".format(s / 60, s % 60) }
 
     override fun buildContent(): View {
         val root = LinearLayout(this)
@@ -68,10 +75,35 @@ class MediaActivity : BaseActivity() {
         controls.addView(bigButton("\uD83D\uDD0A", 1f) { volume(AudioManager.ADJUST_RAISE) }, btnLp(1f))
         root.addView(controls, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
+        val seekRow = LinearLayout(this)
+        seekRow.orientation = LinearLayout.HORIZONTAL
+        seekRow.gravity = Gravity.CENTER_VERTICAL
+        seekRow.setPadding(dp(6), 0, dp(6), 0)
+        posTv = label("0:00", 15f, pal.sub)
+        durTv = label("0:00", 15f, pal.sub)
+        seek = android.widget.SeekBar(this)
+        seek.max = 1000
+        seek.progressTintList = android.content.res.ColorStateList.valueOf(pal.accent)
+        seek.thumbTintList = android.content.res.ColorStateList.valueOf(pal.accent)
+        seek.setPadding(dp(18), dp(10), dp(18), dp(10))
+        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
+                if (fromUser && trackLen > 0) posTv.text = fmt(trackLen * p / 1000L)
+            }
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) { dragging = true }
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {
+                dragging = false
+                val c = controller()
+                if (c != null && trackLen > 0 && sb != null) c.transportControls.seekTo(trackLen * sb.progress / 1000L)
+            }
+        })
+        seekRow.addView(posTv)
+        seekRow.addView(seek, LinearLayout.LayoutParams(0, dp(46), 1f))
+        seekRow.addView(durTv)
+        root.addView(seekRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)))
+
         val more = LinearLayout(this)
         more.orientation = LinearLayout.HORIZONTAL
-        more.addView(bigButton("\u23EA 10s", 1f, 20f) { seekBy(-10000L) }, btnLp(1f))
-        more.addView(bigButton("10s \u23E9", 1f, 20f) { seekBy(10000L) }, btnLp(1f))
         more.addView(bigButton("\uD83D\uDD07 Mute", 1f, 20f) { toggleMute() }, btnLp(1f))
         more.addView(bigButton("\uD83D\uDD00 Output", 1f, 20f) {
             safeStart(Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "Open Bluetooth settings yourself")
@@ -166,10 +198,22 @@ class MediaActivity : BaseActivity() {
                 artist.text = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
                 playBtn.text = if (c.playbackState?.state == PlaybackState.STATE_PLAYING) "\u23F8" else "\u25B6"
                 hint.text = ""
+                val st = c.playbackState
+                trackLen = md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+                if (st != null && trackLen > 0 && !dragging) {
+                    var pos = st.position
+                    if (st.state == PlaybackState.STATE_PLAYING) pos += ((android.os.SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
+                    pos = pos.coerceIn(0L, trackLen)
+                    seek.progress = (pos * 1000L / trackLen).toInt()
+                    posTv.text = fmt(pos)
+                    durTv.text = fmt(trackLen)
+                }
+                seek.isEnabled = trackLen > 0
                 val b = NowPlaying.art(this@MediaActivity)
                 if (b !== lastArt) { lastArt = b; if (b != null) artView.setImageBitmap(b) else artView.setImageDrawable(null) }
             } else {
                 if (lastArt != null) { lastArt = null; artView.setImageDrawable(null) }
+                seek.progress = 0; posTv.text = "0:00"; durTv.text = "0:00"
                 title.text = "Nothing playing"
                 artist.text = ""
                 hint.text = if (notificationAccessOn()) "Start music in your music app" else "Tap \"Show song titles\" and switch on Car Home to see what is playing"

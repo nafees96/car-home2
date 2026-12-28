@@ -20,6 +20,10 @@ object Trip {
     @Volatile var movingMs = 0L
     @Volatile var lastFixMs = 0L
     @Volatile var hasFix = false
+    @Volatile var lat = 0.0
+    @Volatile var lon = 0.0
+    @Volatile var bearing = 0f
+    @Volatile var altitude = 0.0
     private var last: Location? = null
     private var restored = false
 
@@ -37,6 +41,8 @@ object Trip {
             movingMs += (l.time - prev.time).coerceIn(0L, 5000L)
         }
         last = l
+        lat = l.latitude; lon = l.longitude; altitude = l.altitude
+        if (l.hasBearing() && speedKmh > 3f) bearing = l.bearing
         lastFixMs = System.currentTimeMillis()
         hasFix = true
     }

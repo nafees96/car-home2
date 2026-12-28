@@ -78,8 +78,20 @@ fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toIn
 
 fun Context.roundBg(color: Int, radiusDp: Int): GradientDrawable {
     val d = GradientDrawable()
-    d.setColor(color)
+    val a = (color ushr 24) and 0xFF
+    val r = (color shr 16) and 0xFF
+    val g = (color shr 8) and 0xFF
+    val b = color and 0xFF
+    val dark = (r * 3 + g * 6 + b) / 10 < 128
+    // a soft light-from-above gradient and a hairline edge give cards a glassy, premium look
+    fun mix(v: Int, t: Int, f: Float): Int = (v + (t - v) * f).toInt().coerceIn(0, 255)
+    val t = if (dark) 255 else 255
+    val top = (a shl 24) or (mix(r, t, if (dark) 0.10f else 0.0f) shl 16) or (mix(g, t, if (dark) 0.10f else 0.0f) shl 8) or mix(b, t, if (dark) 0.10f else 0.0f)
+    val bot = (a shl 24) or (mix(r, 0, if (dark) 0.10f else 0.04f) shl 16) or (mix(g, 0, if (dark) 0.10f else 0.04f) shl 8) or mix(b, 0, if (dark) 0.10f else 0.04f)
+    d.orientation = GradientDrawable.Orientation.TOP_BOTTOM
+    d.colors = intArrayOf(top, bot)
     d.cornerRadius = dp(radiusDp).toFloat()
+    if (a > 0x30) d.setStroke(dp(1), if (dark) 0x26FFFFFF else 0x18000000)
     return d
 }
 
@@ -179,11 +191,30 @@ object NowPlaying {
     fun artist(c: Context): String? = controller(c)?.metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
     fun playing(c: Context): Boolean = controller(c)?.playbackState?.state == PlaybackState.STATE_PLAYING
 
+    private var uriKey: String? = null
+    private var uriBmp: Bitmap? = null
+
     fun art(c: Context): Bitmap? {
         val md = controller(c)?.metadata ?: return null
-        return md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        val direct = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        if (direct != null) return direct
+        // many players only give a link to the picture
+        val u = md.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: md.getString(MediaMetadata.METADATA_KEY_ART_URI)
+            ?: md.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+            ?: return null
+        if (u == uriKey) return uriBmp
+        uriKey = u
+        uriBmp = null
+        try {
+            val uri = Uri.parse(u)
+            if (uri.scheme == "content" || uri.scheme == "file" || uri.scheme == "android.resource") {
+                c.contentResolver.openInputStream(uri)?.use { uriBmp = BitmapFactory.decodeStream(it) }
+            }
+        } catch (e: Exception) { uriBmp = null }
+        return uriBmp
     }
 }
 
@@ -222,9 +253,53 @@ object Wall {
         } catch (e: Exception) { false }
     }
 
+    /** Soft, wide, dark-ish background made from the cover: shrink, box-blur a few times, stretch back up smoothly. */
     fun blur(src: Bitmap): Bitmap {
-        val small = Bitmap.createScaledBitmap(src, max(8, src.width / 24), max(8, src.height / 24), true)
-        return Bitmap.createScaledBitmap(small, 320, 180, true)
+        val w = 96
+        val h = 54
+        val small = Bitmap.createScaledBitmap(src, w, h, true)
+        var px = IntArray(w * h)
+        small.getPixels(px, 0, w, 0, 0, w, h)
+        repeat(3) { px = boxBlur(px, w, h, 4) }
+        // lift the colour a little and darken so text stays readable
+        for (i in px.indices) {
+            val p = px[i]
+            var r = ((p shr 16) and 0xFF) * 8 / 10
+            var g = ((p shr 8) and 0xFF) * 8 / 10
+            var b = (p and 0xFF) * 8 / 10
+            val avg = (r + g + b) / 3
+            r = (avg + (r - avg) * 14 / 10).coerceIn(0, 255)
+            g = (avg + (g - avg) * 14 / 10).coerceIn(0, 255)
+            b = (avg + (b - avg) * 14 / 10).coerceIn(0, 255)
+            px[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(px, 0, w, 0, 0, w, h)
+        return Bitmap.createScaledBitmap(out, 960, 540, true)
+    }
+
+    private fun boxBlur(src: IntArray, w: Int, h: Int, r: Int): IntArray {
+        val tmp = IntArray(w * h)
+        val dst = IntArray(w * h)
+        for (y in 0 until h) for (x in 0 until w) {
+            var sr = 0; var sg = 0; var sb = 0; var n = 0
+            for (k in -r..r) {
+                val xx = (x + k).coerceIn(0, w - 1)
+                val p = src[y * w + xx]
+                sr += (p shr 16) and 0xFF; sg += (p shr 8) and 0xFF; sb += p and 0xFF; n++
+            }
+            tmp[y * w + x] = (0xFF shl 24) or ((sr / n) shl 16) or ((sg / n) shl 8) or (sb / n)
+        }
+        for (y in 0 until h) for (x in 0 until w) {
+            var sr = 0; var sg = 0; var sb = 0; var n = 0
+            for (k in -r..r) {
+                val yy = (y + k).coerceIn(0, h - 1)
+                val p = tmp[yy * w + x]
+                sr += (p shr 16) and 0xFF; sg += (p shr 8) and 0xFF; sb += p and 0xFF; n++
+            }
+            dst[y * w + x] = (0xFF shl 24) or ((sr / n) shl 16) or ((sg / n) shl 8) or (sb / n)
+        }
+        return dst
     }
 }
 
@@ -365,6 +440,7 @@ abstract class BaseActivity : Activity() {
     override fun onResume() {
         super.onResume()
         hideSystemUi()
+        mapView?.onResume()
         val p = Theme.palette(this)
         if ((p.bg xor p.accent xor p.card) != palKey) { recreate(); return }
         Gps.start(this)
@@ -379,6 +455,7 @@ abstract class BaseActivity : Activity() {
 
     override fun onPause() {
         ui.removeCallbacksAndMessages(null)
+        mapView?.onPause()
         Gps.stop()
         Trip.persist(this)
         super.onPause()
@@ -391,6 +468,7 @@ abstract class BaseActivity : Activity() {
 
     private fun buildRoot(): View {
         val frame = FrameLayout(this)
+        rootFrame = frame
         frame.setBackgroundColor(pal.bg)
         wallView = ImageView(this)
         wallView.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -427,15 +505,50 @@ abstract class BaseActivity : Activity() {
         return bar
     }
 
+    private var mapView: org.osmdroid.views.MapView? = null
+    private lateinit var rootFrame: FrameLayout
+
+    private fun ensureMap(): org.osmdroid.views.MapView {
+        mapView?.let { return it }
+        val cfg = org.osmdroid.config.Configuration.getInstance()
+        cfg.userAgentValue = packageName
+        cfg.osmdroidBasePath = File(cacheDir, "osm")
+        cfg.osmdroidTileCache = File(cacheDir, "osm/tiles")
+        val m = org.osmdroid.views.MapView(this)
+        m.setTileSource(org.osmdroid.tileprovider.tilesource.TileSourceFactory.MAPNIK)
+        m.setMultiTouchControls(false)
+        m.zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
+        m.controller.setZoom(16.5)
+        m.setOnTouchListener { _, _ -> true }
+        rootFrame.addView(m, 1, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        mapView = m
+        return m
+    }
+
     private fun refreshWallpaper(force: Boolean) {
         val p = Prefs.get(this)
         val mode = p.getString("wall", "off") ?: "off"
         val show = mode != "off" && (isHome || p.getString("wall_all", "off") == "on")
         if (!show) {
             if (force || lastWallMode != "off") { wallView.setImageDrawable(null); dimView.setBackgroundColor(0) }
+            mapView?.visibility = View.GONE
             lastWallMode = "off"
             return
         }
+        if (mode == "map") {
+            val m = ensureMap()
+            m.visibility = View.VISIBLE
+            wallView.setImageDrawable(GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(pal.accent and 0x00FFFFFF or 0x66000000, pal.bg)))
+            m.overlayManager.tilesOverlay.setColorFilter(if (pal.dark) org.osmdroid.views.overlay.TilesOverlay.INVERT_COLORS else null)
+            if (Trip.hasFix) {
+                m.controller.setCenter(org.osmdroid.util.GeoPoint(Trip.lat, Trip.lon))
+                m.mapOrientation = if (Trip.speedKmh > 4f) -Trip.bearing else m.mapOrientation
+            }
+            lastWallMode = mode
+            dimView.setBackgroundColor(if (pal.dark) 0x55000000 else 0x33FFFFFF)
+            return
+        }
+        mapView?.visibility = View.GONE
         when (mode) {
             "photo" -> {
                 if (force || lastWallMode != mode) {
@@ -448,7 +561,8 @@ abstract class BaseActivity : Activity() {
                 if (force || lastWallMode != mode || art !== lastArt) {
                     lastArt = art
                     val b = if (art != null) Wall.blur(art) else Wall.photo(this)
-                    if (b != null) wallView.setImageBitmap(b) else wallView.setImageDrawable(null)
+                    if (b != null) wallView.setImageBitmap(b) else wallView.setImageDrawable(
+                        GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(pal.accent and 0x00FFFFFF or 0x66000000, pal.bg)))
                 }
             }
             else -> {   // "glow": a soft gradient in the accent colour

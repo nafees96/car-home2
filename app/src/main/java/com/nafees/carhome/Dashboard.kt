@@ -23,6 +23,7 @@ class DashboardActivity : BaseActivity() {
         g.title = title
         g.unit = unit
         g.max = max
+        g.warnAt = if (title == "SPEED") ((Prefs.get(this).getString("speed_alert", "0") ?: "0").toFloatOrNull() ?: 0f) else 0f
         g.style = when (Prefs.get(this).getString("gauge_style", "arc")) { "digital" -> 1; "ring" -> 2; else -> 0 }
         return g
     }

@@ -57,7 +57,7 @@ class SettingsActivity : BaseActivity() {
         option(col, "Theme", "theme", "auto", listOf("auto" to "Auto day/night", "day" to "Always day", "night" to "Always night", "amoled" to "Black"), true)
         option(col, "Accent colour", "accent", "blue", listOf("blue" to "Blue", "red" to "Red", "green" to "Green", "purple" to "Purple", "orange" to "Orange", "white" to "White"), true)
         option(col, "Gauge style", "gauge_style", "arc", listOf("arc" to "Arc", "ring" to "Ring", "digital" to "Digital number"))
-        option(col, "Wallpaper", "wall", "off", listOf("off" to "Off", "glow" to "Accent glow", "art" to "Album art (blurred)", "photo" to "My photo"), true)
+        option(col, "Wallpaper", "wall", "off", listOf("off" to "Off", "glow" to "Accent glow", "art" to "Album art (blurred)", "photo" to "My photo", "map" to "Live map (internet)"), true)
         option(col, "Wallpaper on every screen", "wall_all", "off", listOf("off" to "Home only", "on" to "All screens"), true)
         action(col, "Choose wallpaper photo") {
             val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -76,6 +76,7 @@ class SettingsActivity : BaseActivity() {
                 }.setNegativeButton("Cancel", null).show()
         }
         action(col, "Customize home screen widgets") { startActivity(Intent(this, WidgetEditActivity::class.java)) }
+        option(col, "Speed alert (turns red)", "speed_alert", "0", listOf("0" to "Off", "60" to "60", "80" to "80", "100" to "100", "120" to "120", "140" to "140"))
         option(col, "Speed unit", "units", "kmh", listOf("kmh" to "km/h", "mph" to "mph"))
         option(col, "Speedometer top speed", "gauge_max_s", "240", listOf("160" to "160", "200" to "200", "240" to "240", "300" to "300"))
         option(col, "Keep screen on while open", "keep_on_s", "on", listOf("on" to "On", "off" to "Off"))
