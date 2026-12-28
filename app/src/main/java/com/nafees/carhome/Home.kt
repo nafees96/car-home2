@@ -33,7 +33,7 @@ class HomeActivity : BaseActivity() {
         val top = LinearLayout(this)
         top.orientation = LinearLayout.HORIZONTAL
         top.gravity = Gravity.CENTER_VERTICAL
-        top.addView(View(this), LinearLayout.LayoutParams(dp(96), 1))
+        top.addView(View(this), LinearLayout.LayoutParams(dp(190), 1))
         dots = label("", 16f, pal.sub)
         dots.gravity = Gravity.CENTER
         top.addView(dots, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -47,6 +47,8 @@ class HomeActivity : BaseActivity() {
         val lp1 = LinearLayout.LayoutParams(dp(44), dp(34))
         lp1.leftMargin = dp(4)
         top.addView(small("\u270E") { open(WidgetEditActivity::class.java) }, lp1)
+        top.addView(small("\uD83D\uDCF1") { safeStart(Intent(android.provider.Settings.ACTION_SETTINGS)) }, LinearLayout.LayoutParams(dp(44), dp(34)).also { it.leftMargin = dp(4) })
+        top.addView(small("\uD83C\uDFA8") { open(ThemesActivity::class.java) }, LinearLayout.LayoutParams(dp(44), dp(34)).also { it.leftMargin = dp(4) })
         top.addView(small("\u2699") { open(SettingsActivity::class.java) }, LinearLayout.LayoutParams(dp(44), dp(34)).also { it.leftMargin = dp(4) })
         root.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
 
@@ -159,7 +161,9 @@ class MenuActivity : BaseActivity() {
             Entry("\uD83D\uDCC8", "Trips", "history & awards") { open(TripsActivity::class.java) },
             Entry("\uD83D\uDEE0\uFE0F", "Service", "maintenance") { open(ServiceActivity::class.java) },
             Entry("\u270E", "Widgets", "customize home") { open(WidgetEditActivity::class.java) },
-            Entry("\u2699\uFE0F", "Settings", "looks & units") { open(SettingsActivity::class.java) }
+            Entry("\uD83C\uDFA8", "Themes", "looks & moods") { open(ThemesActivity::class.java) },
+            Entry("\uD83D\uDCF1", "Phone settings", "Wi-Fi, display\u2026") { safeStart(Intent(android.provider.Settings.ACTION_SETTINGS)) },
+            Entry("\u2699\uFE0F", "Settings", "Car Home options") { open(SettingsActivity::class.java) }
         )
         for ((icon, title, sub, action) in entries) {
             val t = tile(pal, icon, title, sub) { action() }

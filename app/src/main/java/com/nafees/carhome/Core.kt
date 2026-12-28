@@ -65,6 +65,14 @@ object Theme {
             else -> hour < 6 || hour >= 18
         }
         val glass = (p.getString("wall", "off") ?: "off") != "off"   // translucent cards when a wallpaper is showing
+        val presetId = p.getString("preset", "none") ?: "none"
+        if (presetId != "none") {
+            val tp = Themes.byId(ctx, presetId)
+            if (tp != null) {
+                val card = if (glass) (tp.card and 0x00FFFFFF) or (0xC0 shl 24) else tp.card
+                return Palette(tp.bg, card, tp.text, tp.sub, tp.accent, tp.dark)
+            }
+        }
         val accent = accentFor(p.getString("accent", "blue") ?: "blue", night)
         return when {
             mode == "amoled" -> Palette(0xFF000000.toInt(), (if (glass) 0xB0121212 else 0xFF121212).toInt(), 0xFFFFFFFF.toInt(), 0xFF9AA0A6.toInt(), accent, true)
@@ -139,7 +147,7 @@ fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).s
 fun Context.launchPackage(pkg: String): Boolean {
     val i = packageManager.getLaunchIntentForPackage(pkg) ?: return false
     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    return try { startActivity(i); true } catch (e: Exception) { false }
+    return try { startActivity(i); Running.note(pkg); true } catch (e: Exception) { false }
 }
 
 fun Context.isInstalled(pkg: String): Boolean = packageManager.getLaunchIntentForPackage(pkg) != null
@@ -313,6 +321,9 @@ class BottomBar(private val a: BaseActivity, private val pal: Palette) {
     private val temp = a.label("", 14f, pal.text)
     private val obd = a.label("OBD", 12f, pal.sub, true)
     private var lastArt: Bitmap? = null
+    private val appsRow = LinearLayout(a)
+    private val closeAll = a.label("\u2715", 18f, pal.text, true)
+    private var appsKey = ""
 
     private fun btn(text: String, size: Float = 22f, click: () -> Unit): TextView {
         val b = a.label(text, size, pal.text, true)
@@ -334,6 +345,18 @@ class BottomBar(private val a: BaseActivity, private val pal: Palette) {
         }
         add(btn("\u2302", 26f) { a.goHome() }, a.dp(46))
         add(btn("\u2630", 22f) { a.open(MenuActivity::class.java) }, a.dp(42))
+        appsRow.orientation = LinearLayout.HORIZONTAL
+        appsRow.gravity = Gravity.CENTER_VERTICAL
+        view.addView(appsRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
+        closeAll.gravity = Gravity.CENTER
+        closeAll.background = a.pressable(pal.card, 0xFFFF4D4D.toInt(), 12)
+        closeAll.setOnClickListener {
+            val n = Running.closeAll(a, false)
+            a.toast("Closed $n apps")
+            appsKey = ""
+        }
+        closeAll.visibility = View.GONE
+        add(closeAll, a.dp(34))
         add(btn("\u23EE", 20f) { a.mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }, a.dp(38))
         playBtn.gravity = Gravity.CENTER
         playBtn.background = a.pressable(pal.card, pal.accent, 18)
@@ -374,7 +397,27 @@ class BottomBar(private val a: BaseActivity, private val pal: Palette) {
         add(btn("\uD83C\uDFA4", 22f) { a.startVoice() }, a.dp(44))
     }
 
+    private fun refreshApps() {
+        val pk = Running.list(a).take(4)
+        val key = pk.joinToString(",")
+        if (key == appsKey) return
+        appsKey = key
+        appsRow.removeAllViews()
+        val pm = a.packageManager
+        for (p in pk) {
+            val img = ImageView(a)
+            try { img.setImageDrawable(pm.getApplicationIcon(p)) } catch (e: Exception) { continue }
+            img.setPadding(a.dp(3), a.dp(3), a.dp(3), a.dp(3))
+            img.setOnClickListener { a.launchPackage(p) }
+            val lp = LinearLayout.LayoutParams(a.dp(40), a.dp(40))
+            lp.setMargins(a.dp(2), 0, a.dp(2), 0)
+            appsRow.addView(img, lp)
+        }
+        closeAll.visibility = if (pk.isEmpty()) View.GONE else View.VISIBLE
+    }
+
     fun update() {
+        refreshApps()
         val t = NowPlaying.title(a)
         title.text = t ?: "Not playing"
         artist.text = if (t != null) (NowPlaying.artist(a) ?: "") else ""

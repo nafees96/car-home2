@@ -54,6 +54,11 @@ class SettingsActivity : BaseActivity() {
         val col = LinearLayout(this)
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(20), dp(4), dp(20), dp(16))
+        action(col, "Themes: presets, scenarios, auto-generate") { startActivity(Intent(this, ThemesActivity::class.java)) }
+        action(col, "Phone settings (Wi-Fi, display, apps\u2026)") { safeStart(Intent(Settings.ACTION_SETTINGS)) }
+        action(col, "Open-apps bar: allow usage access" + (if (Running.hasUsageAccess(this)) "  \u2713" else "")) {
+            safeStart(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS), "Open Settings > Apps > Special access > Usage access yourself")
+        }
         option(col, "Theme", "theme", "auto", listOf("auto" to "Auto day/night", "day" to "Always day", "night" to "Always night", "amoled" to "Black"), true)
         option(col, "Accent colour", "accent", "blue", listOf("blue" to "Blue", "red" to "Red", "green" to "Green", "purple" to "Purple", "orange" to "Orange", "white" to "White"), true)
         option(col, "Gauge style", "gauge_style", "arc", listOf("arc" to "Arc", "ring" to "Ring", "digital" to "Digital number"))

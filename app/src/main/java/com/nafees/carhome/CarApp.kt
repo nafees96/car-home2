@@ -70,6 +70,7 @@ class CarApp : Application() {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         try { startActivity(i) } catch (e: Exception) { /* ignore */ }
         for (a in ArrayList(acts)) { try { a.finish() } catch (e: Exception) { /* already gone */ } }
+        Running.closeAll(this, true)
         h.postDelayed({
             try {
                 val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
