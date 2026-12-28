@@ -94,7 +94,7 @@ class DashboardActivity : BaseActivity() {
             }
             info.text = String.format(
                 "Trip   %.1f %s\nTop    %d\nAvg    %d\nTime   %d:%02d h\nOdometer  %d km\n\n%s",
-                dist, unit, (Trip.maxKmh * k).toInt(), avg.toInt(), mins / 60, mins % 60, Stats.odometerKm(this), gpsTxt
+                dist, unit, (Trip.maxKmh * k).toInt(), avg.toInt(), mins / 60, mins % 60, Stats.odometerKm(this@DashboardActivity), gpsTxt
             )
             ui.postDelayed(this, 400)
         }
