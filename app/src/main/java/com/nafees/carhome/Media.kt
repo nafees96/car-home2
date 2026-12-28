@@ -68,6 +68,16 @@ class MediaActivity : BaseActivity() {
         controls.addView(bigButton("\uD83D\uDD0A", 1f) { volume(AudioManager.ADJUST_RAISE) }, btnLp(1f))
         root.addView(controls, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
+        val more = LinearLayout(this)
+        more.orientation = LinearLayout.HORIZONTAL
+        more.addView(bigButton("\u23EA 10s", 1f, 20f) { seekBy(-10000L) }, btnLp(1f))
+        more.addView(bigButton("10s \u23E9", 1f, 20f) { seekBy(10000L) }, btnLp(1f))
+        more.addView(bigButton("\uD83D\uDD07 Mute", 1f, 20f) { toggleMute() }, btnLp(1f))
+        more.addView(bigButton("\uD83D\uDD00 Output", 1f, 20f) {
+            safeStart(Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "Open Bluetooth settings yourself")
+        }, btnLp(1f))
+        root.addView(more, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(68)))
+
         val bottom = LinearLayout(this)
         bottom.orientation = LinearLayout.HORIZONTAL
         bottom.addView(bigButton("Open music app", 1f, 16f) { openMusicApp() }, btnLp(1f))
@@ -91,6 +101,31 @@ class MediaActivity : BaseActivity() {
         b.isClickable = true
         b.setOnClickListener { onClick() }
         return b
+    }
+
+    private fun seekBy(deltaMs: Long) {
+        val c = controller()
+        if (c == null) { toast("Nothing playing"); return }
+        val st = c.playbackState
+        if (st == null) return
+        var pos = st.position
+        if (st.state == PlaybackState.STATE_PLAYING) {
+            pos += ((android.os.SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
+        }
+        val dur = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        var target = (pos + deltaMs).coerceAtLeast(0L)
+        if (dur > 0L) target = target.coerceAtMost(dur - 500L)
+        c.transportControls.seekTo(target)
+    }
+
+    private fun toggleMute() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
+        } else {
+            @Suppress("DEPRECATION")
+            am.setStreamMute(AudioManager.STREAM_MUSIC, !(am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0))
+        }
     }
 
     private fun volume(dir: Int) {
