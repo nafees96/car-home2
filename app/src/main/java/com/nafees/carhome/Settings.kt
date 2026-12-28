@@ -55,6 +55,27 @@ class SettingsActivity : BaseActivity() {
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(20), dp(4), dp(20), dp(16))
         option(col, "Theme", "theme", "auto", listOf("auto" to "Auto day/night", "day" to "Always day", "night" to "Always night", "amoled" to "Black"), true)
+        option(col, "Accent colour", "accent", "blue", listOf("blue" to "Blue", "red" to "Red", "green" to "Green", "purple" to "Purple", "orange" to "Orange", "white" to "White"), true)
+        option(col, "Gauge style", "gauge_style", "arc", listOf("arc" to "Arc", "ring" to "Ring", "digital" to "Digital number"))
+        option(col, "Wallpaper", "wall", "off", listOf("off" to "Off", "glow" to "Accent glow", "art" to "Album art (blurred)", "photo" to "My photo"), true)
+        option(col, "Wallpaper on every screen", "wall_all", "off", listOf("off" to "Home only", "on" to "All screens"), true)
+        action(col, "Choose wallpaper photo") {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            i.addCategory(Intent.CATEGORY_OPENABLE)
+            i.type = "image/*"
+            try { startActivityForResult(i, 77) } catch (e: Exception) { toast("No photo picker on this phone") }
+        }
+        action(col, "Set odometer  (now " + Stats.odometerKm(this) + " km)") {
+            val et = android.widget.EditText(this)
+            et.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            et.setText(Stats.odometerKm(this).toString())
+            android.app.AlertDialog.Builder(this).setTitle("Odometer (km)").setView(et)
+                .setPositiveButton("Save") { _, _ ->
+                    val v = et.text.toString().toIntOrNull()
+                    if (v != null) { Stats.setOdometer(this, v); toast("Odometer set to $v km") }
+                }.setNegativeButton("Cancel", null).show()
+        }
+        action(col, "Customize home screen widgets") { startActivity(Intent(this, WidgetEditActivity::class.java)) }
         option(col, "Speed unit", "units", "kmh", listOf("kmh" to "km/h", "mph" to "mph"))
         option(col, "Speedometer top speed", "gauge_max_s", "240", listOf("160" to "160", "200" to "200", "240" to "240", "300" to "300"))
         option(col, "Keep screen on while open", "keep_on_s", "on", listOf("on" to "On", "off" to "Off"))
@@ -68,6 +89,18 @@ class SettingsActivity : BaseActivity() {
         }
         sv.addView(col)
         return sv
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 77 && resultCode == RESULT_OK && data?.data != null) {
+            if (Wall.savePhoto(this, data.data!!)) {
+                Prefs.get(this).edit().putString("wall", "photo").apply()
+                Wall.invalidate()
+                toast("Wallpaper set")
+                recreate()
+            } else toast("Could not use that photo")
+        }
     }
 
     override fun onPause() {

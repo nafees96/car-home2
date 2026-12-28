@@ -58,6 +58,20 @@ object Obd {
         clearValues()
     }
 
+    /** Reconnects to the adapter chosen last time, if Bluetooth is on and nothing is connected yet. */
+    @SuppressLint("MissingPermission")
+    fun autoConnect(c: android.content.Context) {
+        if (up || running) return
+        val addr = Prefs.get(c).getString("obd_addr", null) ?: return
+        if (android.os.Build.VERSION.SDK_INT >= 31 &&
+            c.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        try {
+            val ad = BluetoothAdapter.getDefaultAdapter() ?: return
+            if (!ad.isEnabled) return
+            ad.bondedDevices.firstOrNull { it.address == addr }?.let { connect(it) }
+        } catch (e: Exception) { /* try again next time */ }
+    }
+
     fun readCodes() { pending = "READ" }
     fun clearCodes() { pending = "CLEAR" }
 

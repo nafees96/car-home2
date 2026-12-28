@@ -25,6 +25,8 @@ class MediaActivity : BaseActivity() {
     private lateinit var artist: TextView
     private lateinit var hint: TextView
     private lateinit var playBtn: TextView
+    private lateinit var artView: android.widget.ImageView
+    private var lastArt: android.graphics.Bitmap? = null
 
     override fun buildContent(): View {
         val root = LinearLayout(this)
@@ -32,19 +34,26 @@ class MediaActivity : BaseActivity() {
         root.setPadding(dp(14), dp(4), dp(14), dp(10))
 
         val info = LinearLayout(this)
-        info.orientation = LinearLayout.VERTICAL
-        info.gravity = Gravity.CENTER
+        info.orientation = LinearLayout.HORIZONTAL
+        info.gravity = Gravity.CENTER_VERTICAL
+        info.setPadding(dp(14), dp(10), dp(14), dp(10))
         info.background = roundBg(pal.card, 16)
+        artView = android.widget.ImageView(this)
+        artView.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+        artView.background = roundBg(if (pal.dark) 0x33FFFFFF else 0x22000000, 16)
+        info.addView(artView, LinearLayout.LayoutParams(dp(170), dp(170)))
+        val textCol = LinearLayout(this)
+        textCol.orientation = LinearLayout.VERTICAL
+        textCol.gravity = Gravity.CENTER_VERTICAL
+        textCol.setPadding(dp(20), 0, 0, 0)
         title = label("Nothing playing", 30f, pal.text, true)
-        title.gravity = Gravity.CENTER
-        title.maxLines = 2
+        title.maxLines = 3
         artist = label("", 20f, pal.sub)
-        artist.gravity = Gravity.CENTER
         hint = label("", 13f, pal.sub)
-        hint.gravity = Gravity.CENTER
-        info.addView(title)
-        info.addView(artist)
-        info.addView(hint)
+        textCol.addView(title)
+        textCol.addView(artist)
+        textCol.addView(hint)
+        info.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         val ilp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.2f)
         ilp.bottomMargin = dp(8)
         root.addView(info, ilp)
@@ -122,7 +131,10 @@ class MediaActivity : BaseActivity() {
                 artist.text = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
                 playBtn.text = if (c.playbackState?.state == PlaybackState.STATE_PLAYING) "\u23F8" else "\u25B6"
                 hint.text = ""
+                val b = NowPlaying.art(this@MediaActivity)
+                if (b !== lastArt) { lastArt = b; if (b != null) artView.setImageBitmap(b) else artView.setImageDrawable(null) }
             } else {
+                if (lastArt != null) { lastArt = null; artView.setImageDrawable(null) }
                 title.text = "Nothing playing"
                 artist.text = ""
                 hint.text = if (notificationAccessOn()) "Start music in your music app" else "Tap \"Show song titles\" and switch on Car Home to see what is playing"

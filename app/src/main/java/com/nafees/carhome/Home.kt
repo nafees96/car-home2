@@ -8,7 +8,9 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
+import android.widget.GridLayout
 import android.widget.GridView
+import android.widget.ScrollView
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -17,141 +19,135 @@ import android.widget.TextView
 
 class HomeActivity : BaseActivity() {
     override val showBack = false
-    private lateinit var weatherText: TextView
-    private lateinit var pinRow: LinearLayout
+    override val isHome = true
+    private lateinit var pager: Pager
+    private lateinit var dots: TextView
+    private var views: List<WView> = emptyList()
+    private var ticks = 0
 
     override fun buildContent(): View {
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(10), dp(6), dp(10), dp(8))
+        root.setPadding(dp(8), dp(2), dp(8), dp(4))
 
-        // top bar: clock, date, weather, settings
-        val bar = LinearLayout(this)
-        bar.orientation = LinearLayout.HORIZONTAL
-        bar.gravity = Gravity.CENTER_VERTICAL
-        val clock = TextClock(this)
-        clock.format24Hour = "HH:mm"
-        clock.format12Hour = "HH:mm"
-        clock.textSize = 40f
-        clock.setTextColor(pal.text)
-        clock.typeface = android.graphics.Typeface.DEFAULT_BOLD
-        bar.addView(clock)
-        val date = TextClock(this)
-        date.format24Hour = "EEE, d MMM"
-        date.format12Hour = "EEE, d MMM"
-        date.textSize = 16f
-        date.setTextColor(pal.sub)
-        date.setPadding(dp(14), 0, 0, 0)
-        bar.addView(date)
-        val spacer = View(this)
-        bar.addView(spacer, LinearLayout.LayoutParams(0, 1, 1f))
-        weatherText = label("", 18f, pal.text, true)
-        weatherText.background = pressable(pal.card, pal.accent, 12)
-        weatherText.setPadding(dp(14), dp(8), dp(14), dp(8))
-        weatherText.setOnClickListener { startActivity(Intent(this, WeatherActivity::class.java)) }
-        bar.addView(weatherText)
-        val gear = label("\u2699", 24f, pal.text)
-        gear.gravity = Gravity.CENTER
-        gear.background = pressable(pal.card, pal.accent, 12)
-        gear.setPadding(dp(14), dp(4), dp(14), dp(4))
-        gear.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        val glp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        glp.leftMargin = dp(8)
-        bar.addView(gear, glp)
-        root.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(58)))
-
-        // two rows of tiles
-        val tiles1 = listOf(
-            tile(pal, "\uD83E\uDDED", "Dashboard", "speed & trip") { startActivity(Intent(this, DashboardActivity::class.java)) },
-            tile(pal, "\uD83C\uDFB5", "Music", "play & control") { startActivity(Intent(this, MediaActivity::class.java)) },
-            tile(pal, "\uD83D\uDCDE", "Phone", "calls & contacts") { startActivity(Intent(this, PhoneActivity::class.java)) },
-            tile(pal, "\u26C5", "Weather", "forecast") { startActivity(Intent(this, WeatherActivity::class.java)) }
-        )
-        val tiles2 = listOf(
-            tile(pal, "\uD83D\uDDFA\uFE0F", "Navigate", "Waze / Maps") { openNavigation() },
-            tile(pal, "\uD83D\uDD27", "Car data", "OBD2 live") { startActivity(Intent(this, ObdActivity::class.java)) },
-            tile(pal, "\uD83E\uDDE9", "Apps", "hold to pin") { startActivity(Intent(this, AppsActivity::class.java)) },
-            tile(pal, "\uD83C\uDFA8", "Theme", themeName()) { cycleTheme() }
-        )
-        for (row in listOf(tiles1, tiles2)) {
-            val r = LinearLayout(this)
-            r.orientation = LinearLayout.HORIZONTAL
-            for (t in row) {
-                val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-                lp.setMargins(dp(4), dp(4), dp(4), dp(4))
-                r.addView(t, lp)
-            }
-            root.addView(r, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        top.addView(View(this), LinearLayout.LayoutParams(dp(96), 1))
+        dots = label("", 16f, pal.sub)
+        dots.gravity = Gravity.CENTER
+        top.addView(dots, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        fun small(t: String, onClick: () -> Unit): TextView {
+            val b = label(t, 20f, pal.text)
+            b.gravity = Gravity.CENTER
+            b.background = pressable(pal.card, pal.accent, 12)
+            b.setOnClickListener { onClick() }
+            return b
         }
+        val lp1 = LinearLayout.LayoutParams(dp(44), dp(34))
+        lp1.leftMargin = dp(4)
+        top.addView(small("\u270E") { open(WidgetEditActivity::class.java) }, lp1)
+        top.addView(small("\u2699") { open(SettingsActivity::class.java) }, LinearLayout.LayoutParams(dp(44), dp(34)).also { it.leftMargin = dp(4) })
+        root.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
 
-        // pinned apps
-        val scroll = HorizontalScrollView(this)
-        scroll.isHorizontalScrollBarEnabled = false
-        pinRow = LinearLayout(this)
-        pinRow.orientation = LinearLayout.HORIZONTAL
-        pinRow.gravity = Gravity.CENTER_VERTICAL
-        scroll.addView(pinRow)
-        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)))
+        pager = Pager(this)
+        pager.onPage = { cur, total ->
+            val sb = StringBuilder()
+            for (k in 0 until total) sb.append(if (k == cur) "\u25CF " else "\u25CB ")
+            dots.text = sb.toString().trim()
+        }
+        root.addView(pager, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         return root
+    }
+
+    private fun rebuild() {
+        val items = Widgets.load(this)
+        val pages = Widgets.pages(items)
+        val built = ArrayList<WView>()
+        val pageViews = ArrayList<View>()
+        for (pg in pages) {
+            val grid = GridLayout(this)
+            grid.columnCount = 4
+            grid.rowCount = 2
+            for ((item, r, c) in pg) {
+                val wv = Widgets.build(this, pal, item.id)
+                built.add(wv)
+                val lp = GridLayout.LayoutParams(
+                    GridLayout.spec(r, item.h.coerceIn(1, 2), GridLayout.FILL, 1f),
+                    GridLayout.spec(c, item.w.coerceIn(1, 4), GridLayout.FILL, 1f)
+                )
+                lp.width = 0
+                lp.height = 0
+                lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+                grid.addView(wv.view, lp)
+            }
+            pageViews.add(grid)
+        }
+        if (pageViews.isEmpty()) {
+            val t = label("No widgets yet. Tap \u270E to add some.", 20f, pal.sub)
+            t.gravity = Gravity.CENTER
+            pageViews.add(t)
+        }
+        views = built
+        pager.setPages(pageViews)
+    }
+
+    private val refresh = object : Runnable {
+        override fun run() {
+            for (w in views) { try { w.update() } catch (e: Exception) { /* keep the rest alive */ } }
+            ticks++
+            if (ticks % 20 == 0) Obd.autoConnect(this@HomeActivity)
+            ui.postDelayed(this, 500)
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        weatherText.text = Weather.summaryIcon(this) + "  " + Weather.summary(this)
-        fillPins()
+        rebuild()
+        ui.post(refresh)
+        Obd.autoConnect(this)
         if (System.currentTimeMillis() - Weather.updatedAt(this) > 30 * 60 * 1000L) {
-            Weather.fetch(this) { ok -> if (ok) ui.post { weatherText.text = Weather.summaryIcon(this) + "  " + Weather.summary(this) } }
+            Weather.fetch(this) { }
         }
     }
+}
 
-    private fun fillPins() {
-        pinRow.removeAllViews()
-        val pm = packageManager
-        val pins = Pins.list(this).filter { isInstalled(it) }
-        if (pins.isEmpty()) {
-            pinRow.addView(label("Hold an app in Apps to pin it here", 14f, pal.sub))
-            return
-        }
-        for (pkg in pins) {
-            val chip = LinearLayout(this)
-            chip.orientation = LinearLayout.HORIZONTAL
-            chip.gravity = Gravity.CENTER_VERTICAL
-            chip.background = pressable(pal.card, pal.accent, 14)
-            chip.setPadding(dp(12), dp(4), dp(16), dp(4))
-            val icon = ImageView(this)
-            try { icon.setImageDrawable(pm.getApplicationIcon(pkg)) } catch (e: Exception) { /* no icon */ }
-            chip.addView(icon, LinearLayout.LayoutParams(dp(40), dp(40)))
-            val name = try { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } catch (e: Exception) { pkg }
-            val t = label(name, 15f, pal.text, true)
-            t.setPadding(dp(8), 0, 0, 0)
-            chip.addView(t)
-            chip.setOnClickListener { launchPackage(pkg) }
-            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT)
+private data class Entry(val icon: String, val title: String, val sub: String, val action: () -> Unit)
+
+class MenuActivity : BaseActivity() {
+    override val screenTitle = "All screens"
+
+    override fun buildContent(): View {
+        val sv = ScrollView(this)
+        val grid = GridLayout(this)
+        grid.columnCount = 4
+        grid.setPadding(dp(8), dp(2), dp(8), dp(8))
+        val entries = listOf(
+            Entry("\uD83E\uDDED", "Dashboard", "speed & trip") { open(DashboardActivity::class.java) },
+            Entry("\uD83C\uDFB5", "Music", "art & control") { open(MediaActivity::class.java) },
+            Entry("\uD83D\uDCDE", "Phone", "calls & contacts") { open(PhoneActivity::class.java) },
+            Entry("\u26C5", "Weather", "forecast") { open(WeatherActivity::class.java) },
+            Entry("\uD83D\uDDFA\uFE0F", "Navigate", "Waze / Maps") { navigate() },
+            Entry("\uD83D\uDD27", "Car data", "OBD2 live") { open(ObdActivity::class.java) },
+            Entry("\uD83E\uDDE9", "Apps", "hold to pin") { open(AppsActivity::class.java) },
+            Entry("\uD83D\uDCF1", "Android Auto", "from your S25") {
+                if (!launchPackage("gb.xxy.hr")) toast("Install Headunit Reloaded to use Android Auto from your S25")
+            },
+            Entry("\uD83D\uDCC8", "Trips", "history & awards") { open(TripsActivity::class.java) },
+            Entry("\uD83D\uDEE0\uFE0F", "Service", "maintenance") { open(ServiceActivity::class.java) },
+            Entry("\u270E", "Widgets", "customize home") { open(WidgetEditActivity::class.java) },
+            Entry("\u2699\uFE0F", "Settings", "looks & units") { open(SettingsActivity::class.java) }
+        )
+        for ((icon, title, sub, action) in entries) {
+            val t = tile(pal, icon, title, sub) { action() }
+            val lp = GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f))
+            lp.width = 0
+            lp.height = dp(112)
             lp.setMargins(dp(4), dp(4), dp(4), dp(4))
-            pinRow.addView(chip, lp)
+            grid.addView(t, lp)
         }
-    }
-
-    private fun themeName(): String = when (Prefs.get(this).getString("theme", "auto")) {
-        "day" -> "day"
-        "night" -> "night"
-        "amoled" -> "black"
-        else -> "auto day/night"
-    }
-
-    private fun cycleTheme() {
-        val order = listOf("auto", "day", "night", "amoled")
-        val cur = Prefs.get(this).getString("theme", "auto") ?: "auto"
-        val next = order[(order.indexOf(cur) + 1) % order.size]
-        Prefs.get(this).edit().putString("theme", next).apply()
-        recreate()
-    }
-
-    private fun openNavigation() {
-        for (pkg in listOf("com.waze", "com.google.android.apps.maps")) {
-            if (launchPackage(pkg)) return
-        }
-        safeStart(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")), "No navigation app installed. Install Waze or Google Maps.")
+        sv.addView(grid)
+        return sv
     }
 }
 

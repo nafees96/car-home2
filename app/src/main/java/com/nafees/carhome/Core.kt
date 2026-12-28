@@ -2,14 +2,24 @@ package com.nafees.carhome
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.net.Uri
+import android.speech.RecognizerIntent
+import android.text.TextUtils
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,31 +27,49 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Calendar
+import kotlin.math.max
 
 object Prefs {
     fun get(c: Context): SharedPreferences = c.getSharedPreferences("carhome", Context.MODE_PRIVATE)
 }
 
-class Palette(val bg: Int, val card: Int, val text: Int, val sub: Int, val accent: Int)
+class Palette(val bg: Int, val card: Int, val text: Int, val sub: Int, val accent: Int, val dark: Boolean)
 
 object Theme {
+    private fun accentFor(name: String, dark: Boolean): Int = when (name) {
+        "red" -> if (dark) 0xFFFF6B6B.toInt() else 0xFFD32F2F.toInt()
+        "green" -> if (dark) 0xFF66E08A.toInt() else 0xFF2E7D32.toInt()
+        "purple" -> if (dark) 0xFFB388FF.toInt() else 0xFF6A3FD0.toInt()
+        "orange" -> if (dark) 0xFFFFB066.toInt() else 0xFFE65100.toInt()
+        "white" -> if (dark) 0xFFFFFFFF.toInt() else 0xFF16202B.toInt()
+        else -> if (dark) 0xFF4FC3F7.toInt() else 0xFF0B79D0.toInt()
+    }
+
     /** mode: auto (night after 18:00 and before 06:00), day, night, amoled */
     fun palette(ctx: Context): Palette {
-        val mode = Prefs.get(ctx).getString("theme", "auto") ?: "auto"
+        val p = Prefs.get(ctx)
+        val mode = p.getString("theme", "auto") ?: "auto"
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val night = when (mode) {
             "day" -> false
             "night", "amoled" -> true
             else -> hour < 6 || hour >= 18
         }
+        val glass = (p.getString("wall", "off") ?: "off") != "off"   // translucent cards when a wallpaper is showing
+        val accent = accentFor(p.getString("accent", "blue") ?: "blue", night)
         return when {
-            mode == "amoled" -> Palette(0xFF000000.toInt(), 0xFF121212.toInt(), 0xFFFFFFFF.toInt(), 0xFF9AA0A6.toInt(), 0xFF4FC3F7.toInt())
-            night -> Palette(0xFF10151C.toInt(), 0xFF1C2430.toInt(), 0xFFEAEFF5.toInt(), 0xFF8FA0B3.toInt(), 0xFF4FC3F7.toInt())
-            else -> Palette(0xFFF1F4F8.toInt(), 0xFFFFFFFF.toInt(), 0xFF16202B.toInt(), 0xFF5B6B7C.toInt(), 0xFF0B79D0.toInt())
+            mode == "amoled" -> Palette(0xFF000000.toInt(), (if (glass) 0xB0121212 else 0xFF121212).toInt(), 0xFFFFFFFF.toInt(), 0xFF9AA0A6.toInt(), accent, true)
+            night -> Palette(0xFF10151C.toInt(), (if (glass) 0xB01C2430 else 0xFF1C2430).toInt(), 0xFFEAEFF5.toInt(), 0xFF8FA0B3.toInt(), accent, true)
+            else -> Palette(0xFFF1F4F8.toInt(), (if (glass) 0xC8FFFFFF else 0xFFFFFFFF).toInt(), 0xFF16202B.toInt(), 0xFF5B6B7C.toInt(), accent, false)
         }
     }
 }
@@ -137,22 +165,182 @@ object Pins {
     }
 }
 
-/** Every screen: landscape, full screen, themed, optional back header. Subclasses build their content in buildContent(). */
+
+/** Everything about the song that is playing, read from Android's media sessions (needs notification access once). */
+object NowPlaying {
+    fun controller(c: Context): MediaController? = try {
+        val msm = c.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        msm.getActiveSessions(ComponentName(c, NowPlayingService::class.java)).firstOrNull()
+    } catch (e: Exception) {
+        null
+    }
+
+    fun title(c: Context): String? = controller(c)?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+    fun artist(c: Context): String? = controller(c)?.metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+    fun playing(c: Context): Boolean = controller(c)?.playbackState?.state == PlaybackState.STATE_PLAYING
+
+    fun art(c: Context): Bitmap? {
+        val md = controller(c)?.metadata ?: return null
+        return md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+    }
+}
+
+/** Wallpaper helpers: the chosen photo, and a cheap blur for album-art backgrounds. */
+object Wall {
+    private var photoBmp: Bitmap? = null
+    private var photoLoaded = false
+
+    fun invalidate() { photoBmp = null; photoLoaded = false }
+
+    fun photo(c: Context): Bitmap? {
+        if (!photoLoaded) {
+            photoLoaded = true
+            try {
+                val f = File(c.filesDir, "wall.jpg")
+                if (f.exists()) photoBmp = BitmapFactory.decodeFile(f.absolutePath)
+            } catch (e: Exception) { photoBmp = null }
+        }
+        return photoBmp
+    }
+
+    /** Saves a picture chosen by the user, scaled down so it is cheap to draw. */
+    fun savePhoto(c: Context, uri: Uri): Boolean {
+        return try {
+            val bounds = BitmapFactory.Options()
+            bounds.inJustDecodeBounds = true
+            c.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= 1600) sample *= 2
+            val opts = BitmapFactory.Options()
+            opts.inSampleSize = sample
+            val bmp = c.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return false
+            FileOutputStream(File(c.filesDir, "wall.jpg")).use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            invalidate()
+            true
+        } catch (e: Exception) { false }
+    }
+
+    fun blur(src: Bitmap): Bitmap {
+        val small = Bitmap.createScaledBitmap(src, max(8, src.width / 24), max(8, src.height / 24), true)
+        return Bitmap.createScaledBitmap(small, 320, 180, true)
+    }
+}
+
+/** The always-visible bar at the bottom of every screen: home, menu, music controls, clock, weather, OBD status, voice. */
+class BottomBar(private val a: BaseActivity, private val pal: Palette) {
+    val view = LinearLayout(a)
+    private val art = ImageView(a)
+    private val title = a.label("Not playing", 14f, pal.text, true)
+    private val artist = a.label("", 11f, pal.sub)
+    private val playBtn = a.label("\u25B6", 22f, pal.text, true)
+    private val temp = a.label("", 14f, pal.text)
+    private val obd = a.label("OBD", 12f, pal.sub, true)
+    private var lastArt: Bitmap? = null
+
+    private fun btn(text: String, size: Float = 22f, click: () -> Unit): TextView {
+        val b = a.label(text, size, pal.text, true)
+        b.gravity = Gravity.CENTER
+        b.background = a.pressable(0x00000000, pal.accent, 12)
+        b.setOnClickListener { click() }
+        return b
+    }
+
+    init {
+        view.orientation = LinearLayout.HORIZONTAL
+        view.gravity = Gravity.CENTER_VERTICAL
+        view.background = a.roundBg(if (pal.dark) 0xE6141A22.toInt() else 0xE6FFFFFF.toInt(), 0)
+        view.setPadding(a.dp(6), a.dp(3), a.dp(6), a.dp(3))
+        fun add(v: View, w: Int, weight: Float = 0f) {
+            val lp = LinearLayout.LayoutParams(if (weight > 0f) 0 else w, LinearLayout.LayoutParams.MATCH_PARENT, weight)
+            lp.setMargins(a.dp(2), 0, a.dp(2), 0)
+            view.addView(v, lp)
+        }
+        add(btn("\u2302", 26f) { a.goHome() }, a.dp(46))
+        add(btn("\u2630", 22f) { a.open(MenuActivity::class.java) }, a.dp(42))
+        add(btn("\u23EE", 20f) { a.mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }, a.dp(38))
+        playBtn.gravity = Gravity.CENTER
+        playBtn.background = a.pressable(pal.card, pal.accent, 18)
+        playBtn.setOnClickListener { a.mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
+        add(playBtn, a.dp(44))
+        add(btn("\u23ED", 20f) { a.mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }, a.dp(38))
+        art.scaleType = ImageView.ScaleType.CENTER_CROP
+        art.visibility = View.GONE
+        val artLp = LinearLayout.LayoutParams(a.dp(40), a.dp(40))
+        artLp.setMargins(a.dp(6), 0, a.dp(4), 0)
+        view.addView(art, artLp)
+        val tx = LinearLayout(a)
+        tx.orientation = LinearLayout.VERTICAL
+        tx.gravity = Gravity.CENTER_VERTICAL
+        title.maxLines = 1
+        title.ellipsize = TextUtils.TruncateAt.END
+        artist.maxLines = 1
+        artist.ellipsize = TextUtils.TruncateAt.END
+        tx.addView(title)
+        tx.addView(artist)
+        tx.setOnClickListener { a.open(MediaActivity::class.java) }
+        add(tx, 0, 1f)
+        val clock = TextClock(a)
+        clock.format24Hour = "HH:mm"
+        clock.format12Hour = "HH:mm"
+        clock.textSize = 20f
+        clock.setTextColor(pal.text)
+        clock.typeface = Typeface.DEFAULT_BOLD
+        clock.gravity = Gravity.CENTER
+        add(clock, a.dp(64))
+        temp.gravity = Gravity.CENTER
+        temp.setOnClickListener { a.open(WeatherActivity::class.java) }
+        add(temp, a.dp(62))
+        obd.gravity = Gravity.CENTER
+        obd.background = a.roundBg(pal.card, 10)
+        obd.setOnClickListener { a.open(ObdActivity::class.java) }
+        add(obd, a.dp(54))
+        add(btn("\uD83C\uDFA4", 22f) { a.startVoice() }, a.dp(44))
+    }
+
+    fun update() {
+        val t = NowPlaying.title(a)
+        title.text = t ?: "Not playing"
+        artist.text = if (t != null) (NowPlaying.artist(a) ?: "") else ""
+        playBtn.text = if (NowPlaying.playing(a)) "\u23F8" else "\u25B6"
+        val b = NowPlaying.art(a)
+        if (b !== lastArt) {
+            lastArt = b
+            if (b != null) { art.setImageBitmap(b); art.visibility = View.VISIBLE } else art.visibility = View.GONE
+        }
+        val cur = Weather.cached(a)
+        temp.text = try { if (cur != null) "${Math.round(cur.getJSONObject("current").getDouble("temperature_2m"))}\u00B0" else "" } catch (e: Exception) { "" }
+        val on = Obd.connected()
+        obd.text = if (on) "OBD \u25CF" else "OBD"
+        obd.setTextColor(if (on) 0xFF4CD964.toInt() else pal.sub)
+    }
+}
+
+/** Every screen: landscape, full screen, themed, optional wallpaper, back header and the bottom bar. */
 abstract class BaseActivity : Activity() {
     protected lateinit var pal: Palette
     protected val ui = Handler(Looper.getMainLooper())
-    private var palBg = 0
+    private var palKey = 0
+    private lateinit var wallView: ImageView
+    private lateinit var dimView: View
+    private var bar: BottomBar? = null
+    private var lastArt: Bitmap? = null
+    private var lastWallMode = ""
 
     open val screenTitle: String = ""
     open val showBack: Boolean = true
+    open val showBar: Boolean = true
+    open val isHome: Boolean = false
 
     abstract fun buildContent(): View
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        Trip.restore(this)
         pal = Theme.palette(this)
-        palBg = pal.bg
+        palKey = pal.bg xor pal.accent xor pal.card
         if (Prefs.get(this).getBoolean("keep_on", true)) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
@@ -166,10 +354,22 @@ abstract class BaseActivity : Activity() {
             View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
     }
 
+    private val barTick = object : Runnable {
+        override fun run() {
+            bar?.update()
+            refreshWallpaper(false)
+            ui.postDelayed(this, 1000)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         hideSystemUi()
-        if (Theme.palette(this).bg != palBg) recreate()   // day/night switched while the app was open
+        val p = Theme.palette(this)
+        if ((p.bg xor p.accent xor p.card) != palKey) { recreate(); return }
+        Gps.start(this)
+        refreshWallpaper(true)
+        ui.post(barTick)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -179,38 +379,121 @@ abstract class BaseActivity : Activity() {
 
     override fun onPause() {
         ui.removeCallbacksAndMessages(null)
+        Gps.stop()
+        Trip.persist(this)
         super.onPause()
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        Gps.start(this)
+    }
+
     private fun buildRoot(): View {
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(pal.bg)
-        if (showBack) root.addView(buildHeader(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)))
-        root.addView(buildContent(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        return root
+        val frame = FrameLayout(this)
+        frame.setBackgroundColor(pal.bg)
+        wallView = ImageView(this)
+        wallView.scaleType = ImageView.ScaleType.CENTER_CROP
+        dimView = View(this)
+        frame.addView(wallView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        frame.addView(dimView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        if (showBack) col.addView(buildHeader(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)))
+        col.addView(buildContent(), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        if (showBar) {
+            val b = BottomBar(this, pal)
+            bar = b
+            col.addView(b.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(54)))
+        }
+        frame.addView(col, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        return frame
     }
 
     private fun buildHeader(): View {
         val bar = LinearLayout(this)
         bar.orientation = LinearLayout.HORIZONTAL
         bar.gravity = Gravity.CENTER_VERTICAL
-        bar.setPadding(dp(8), dp(6), dp(8), dp(6))
-        val back = label("\u2039  Home", 18f, pal.text, true)
+        bar.setPadding(dp(8), dp(4), dp(8), dp(4))
+        val back = label("\u2039  Back", 17f, pal.text, true)
         back.gravity = Gravity.CENTER
         back.background = pressable(pal.card, pal.accent, 12)
-        back.setPadding(dp(18), 0, dp(18), 0)
+        back.setPadding(dp(16), 0, dp(16), 0)
         back.setOnClickListener { finish() }
         bar.addView(back, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
-        val t = label(screenTitle, 22f, pal.text, true)
-        t.setPadding(dp(16), 0, 0, 0)
+        val t = label(screenTitle, 21f, pal.text, true)
+        t.setPadding(dp(14), 0, 0, 0)
         bar.addView(t)
         return bar
     }
 
-    protected fun weighted(v: View, w: Float = 1f, m: Int = 4): LinearLayout.LayoutParams {
-        val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, w)
-        lp.setMargins(dp(m), dp(m), dp(m), dp(m))
-        return lp
+    private fun refreshWallpaper(force: Boolean) {
+        val p = Prefs.get(this)
+        val mode = p.getString("wall", "off") ?: "off"
+        val show = mode != "off" && (isHome || p.getString("wall_all", "off") == "on")
+        if (!show) {
+            if (force || lastWallMode != "off") { wallView.setImageDrawable(null); dimView.setBackgroundColor(0) }
+            lastWallMode = "off"
+            return
+        }
+        when (mode) {
+            "photo" -> {
+                if (force || lastWallMode != mode) {
+                    val b = Wall.photo(this)
+                    if (b != null) wallView.setImageBitmap(b) else wallView.setImageDrawable(null)
+                }
+            }
+            "art" -> {
+                val art = NowPlaying.art(this)
+                if (force || lastWallMode != mode || art !== lastArt) {
+                    lastArt = art
+                    val b = if (art != null) Wall.blur(art) else Wall.photo(this)
+                    if (b != null) wallView.setImageBitmap(b) else wallView.setImageDrawable(null)
+                }
+            }
+            else -> {   // "glow": a soft gradient in the accent colour
+                if (force || lastWallMode != mode) {
+                    val g = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(pal.accent and 0x00FFFFFF or 0x66000000, pal.bg))
+                    wallView.setImageDrawable(g)
+                }
+            }
+        }
+        lastWallMode = mode
+        dimView.setBackgroundColor(if (pal.dark) 0x88000000.toInt() else 0x66FFFFFF)
+    }
+
+    fun open(cls: Class<*>) { startActivity(Intent(this, cls)) }
+
+    fun navigate() {
+        for (pkg in listOf("com.waze", "com.google.android.apps.maps")) {
+            if (launchPackage(pkg)) return
+        }
+        safeStart(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")), "No navigation app installed. Install Waze or Google Maps.")
+    }
+
+    fun goHome() {
+        if (this is HomeActivity) return
+        val i = Intent(this, HomeActivity::class.java)
+        i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        startActivity(i)
+    }
+
+    fun startVoice() {
+        try {
+            val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            i.putExtra(RecognizerIntent.EXTRA_PROMPT, "Say a command")
+            startActivityForResult(i, 99)
+        } catch (e: Exception) {
+            toast("No voice recognition on this phone. Install the Google app or a speech service.")
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 99 && resultCode == RESULT_OK && data != null) {
+            val text = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (text != null) Voice.handle(this, text)
+        }
     }
 }

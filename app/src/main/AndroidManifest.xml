@@ -41,6 +41,10 @@
         <activity android:name=".WeatherActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".AppsActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".ObdActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".MenuActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".WidgetEditActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".TripsActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".ServiceActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".SettingsActivity" android:exported="false" android:screenOrientation="landscape" />
 
         <!-- Only exists so Android can show the current song: the user turns on "notification access" once. -->
