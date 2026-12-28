@@ -413,6 +413,7 @@ abstract class BaseActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        CarApp.acts.add(this)
         Trip.restore(this)
         pal = Theme.palette(this)
         palKey = pal.bg xor pal.accent xor pal.card
@@ -446,6 +447,11 @@ abstract class BaseActivity : Activity() {
         Gps.start(this)
         refreshWallpaper(true)
         ui.post(barTick)
+    }
+
+    override fun onDestroy() {
+        CarApp.acts.remove(this)
+        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

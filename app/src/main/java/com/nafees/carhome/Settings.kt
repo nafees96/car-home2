@@ -77,6 +77,11 @@ class SettingsActivity : BaseActivity() {
         }
         action(col, "Customize home screen widgets") { startActivity(Intent(this, WidgetEditActivity::class.java)) }
         option(col, "Speed alert (turns red)", "speed_alert", "0", listOf("0" to "Off", "60" to "60", "80" to "80", "100" to "100", "120" to "120", "140" to "140"))
+        option(col, "Open Headunit Reloaded when the car starts", "auto_hr_s", "on", listOf("on" to "On", "off" to "Off"))
+        option(col, "Close Car Home when the car turns off", "close_off_s", "on", listOf("on" to "On", "off" to "Off"))
+        action(col, "Make Car Home the default home screen") {
+            safeStart(Intent(Settings.ACTION_HOME_SETTINGS), "Open Settings > Apps > Default apps > Home app yourself")
+        }
         option(col, "Speed unit", "units", "kmh", listOf("kmh" to "km/h", "mph" to "mph"))
         option(col, "Speedometer top speed", "gauge_max_s", "240", listOf("160" to "160", "200" to "200", "240" to "240", "300" to "300"))
         option(col, "Keep screen on while open", "keep_on_s", "on", listOf("on" to "On", "off" to "Off"))
@@ -110,6 +115,8 @@ class SettingsActivity : BaseActivity() {
         p.edit()
             .putInt("gauge_max", (p.getString("gauge_max_s", "240") ?: "240").toIntOrNull() ?: 240)
             .putBoolean("keep_on", p.getString("keep_on_s", "on") != "off")
+            .putBoolean("auto_hr", p.getString("auto_hr_s", "on") != "off")
+            .putBoolean("close_off", p.getString("close_off_s", "on") != "off")
             .apply()
         super.onPause()
     }

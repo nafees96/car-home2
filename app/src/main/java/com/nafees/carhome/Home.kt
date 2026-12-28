@@ -101,6 +101,29 @@ class HomeActivity : BaseActivity() {
         }
     }
 
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleAutostart(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAutostart(intent)
+    }
+
+    /** PhoneLink starts us with autostart=true when the car connects: bring up Headunit Reloaded for the S25. */
+    private fun handleAutostart(i: Intent?) {
+        if (i == null || !i.getBooleanExtra("autostart", false)) return
+        i.removeExtra("autostart")
+        val p = Prefs.get(this)
+        if (!p.getBoolean("auto_hr", true)) return
+        val now = System.currentTimeMillis()
+        if (now - p.getLong("auto_hr_t", 0L) < 30000L) return
+        p.edit().putLong("auto_hr_t", now).apply()
+        ui.postDelayed({ if (isInstalled("gb.xxy.hr")) launchPackage("gb.xxy.hr") }, 1500)
+    }
+
     override fun onResume() {
         super.onResume()
         rebuild()
