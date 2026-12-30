@@ -407,7 +407,7 @@ object Widgets {
     }
 
     fun build(a: BaseActivity, pal: Palette, id: String): WView {
-        if (AW.isAw(id)) return AW.view(a, id)
+        if (AW.isAw(id)) return AW.view(a, pal, id)
         val imp = imperial(a)
         return when (id) {
             "speed" -> {

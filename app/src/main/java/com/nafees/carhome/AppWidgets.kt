@@ -117,21 +117,21 @@ object AW {
         return Pair(if (d > 0) w else 2, hh)
     }
 
-    fun view(a: BaseActivity, id: String): WView {
+    fun view(a: BaseActivity, pal: Palette, id: String): WView {
         val n = idOf(id)
         val frame = FrameLayout(a)
         val info = try { AppWidgetManager.getInstance(a).getAppWidgetInfo(n) } catch (e: Exception) { null }
         if (info == null) {
             val t = TextView(a)
             t.text = "Widget missing.\nRemove and add it again."
-            t.setTextColor(a.pal.sub)
+            t.setTextColor(pal.sub)
             t.gravity = android.view.Gravity.CENTER
             frame.addView(t, FrameLayout.LayoutParams(-1, -1))
             return WView(frame) { }
         }
         val hv = h(a).createView(a, n, info)
         hv.setAppWidget(n, info)
-        frame.background = a.roundBg(a.pal.card, 18)
+        frame.background = a.roundBg(pal.card, 18)
         frame.setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(4))
         frame.addView(hv, FrameLayout.LayoutParams(-1, -1))
         return WView(frame) { }
