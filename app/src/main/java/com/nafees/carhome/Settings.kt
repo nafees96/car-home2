@@ -83,6 +83,7 @@ class SettingsActivity : BaseActivity() {
         }
         action(col, "Customize home screen widgets") { startActivity(Intent(this, WidgetEditActivity::class.java)) }
         option(col, "Speed alert (turns red)", "speed_alert", "0", listOf("0" to "Off", "60" to "60", "80" to "80", "100" to "100", "120" to "120", "140" to "140"))
+        option(col, "Home screen style", "home_style", "auto", listOf("auto" to "Android Auto style", "widgets" to "Widgets"))
         option(col, "Floating app bar over other apps", "overlay_bar", "off", listOf("off" to "Off", "on" to "On"))
         option(col, "Video: pause while driving", "video_lock", "on", listOf("on" to "On", "off" to "Off"))
         action(col, "Allow \"display over other apps\"" + (if (OverlayService.canDraw(this)) "  \u2713" else "")) { OverlayService.askPermission(this) }

@@ -126,9 +126,15 @@ class ManeuverView(ctx: Context) : View(ctx) {
 }
 
 /** Own map with place search (OpenStreetMap / Nominatim) and driving directions (OSRM), laid out like Google Maps and Waze. Needs internet. */
-class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
+open class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
     override val showBack = false
     override val showBar = false
+    /** Layout knobs so the Android Auto style home can reuse this map in a narrower space. */
+    protected open val coolwalk = false
+    protected open val barW = 520
+    protected open val turnW = 250
+    protected open val etaLeft = 94
+    private var searchBar: View? = null
 
     private class Step(val text: String, val road: String, val icon: String, val lat: Double, val lon: Double)
     private class Place(val name: String, val sub: String, val lat: Double, val lon: Double)
@@ -232,6 +238,7 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
         val back = FrameLayout(this)
         back.addView(IconView(this, "back", pal.text), FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
         back.setOnClickListener { finish() }
+        if (coolwalk) back.visibility = View.GONE
         bar.addView(back, LinearLayout.LayoutParams(dp(48), dp(48)))
         search = EditText(this)
         search.hint = "Search here"
@@ -250,9 +257,10 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
         go.addView(IconView(this, "search", pal.accent), FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
         go.setOnClickListener { doSearch() }
         bar.addView(go, LinearLayout.LayoutParams(dp(48), dp(48)))
-        val blp = FrameLayout.LayoutParams(dp(520), dp(52), Gravity.TOP or Gravity.START)
+        val blp = FrameLayout.LayoutParams(dp(barW), dp(52), Gravity.TOP or Gravity.START)
         blp.setMargins(dp(12), dp(10), 0, 0)
         root.addView(bar, blp)
+        searchBar = bar
 
         // results dropdown
         resultsScroll = ScrollView(this)
@@ -262,7 +270,7 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
         resultsScroll.visibility = View.GONE
         resultsScroll.background = roundBg(glass(), 16)
         resultsScroll.elevation = dp(8).toFloat()
-        val rlp = FrameLayout.LayoutParams(dp(520), dp(230), Gravity.TOP or Gravity.START)
+        val rlp = FrameLayout.LayoutParams(dp(barW), dp(230), Gravity.TOP or Gravity.START)
         rlp.setMargins(dp(12), dp(68), 0, 0)
         root.addView(resultsScroll, rlp)
 
@@ -285,8 +293,8 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
         turnRoad.maxLines = 2
         tcol.addView(turnDist)
         tcol.addView(turnRoad)
-        turnCard.addView(tcol, LinearLayout.LayoutParams(dp(250), LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
-        root.addView(turnCard, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).also { it.setMargins(0, dp(10), dp(12), 0) })
+        turnCard.addView(tcol, LinearLayout.LayoutParams(dp(turnW), LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
+        root.addView(turnCard, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or (if (coolwalk) Gravity.START else Gravity.END)).also { it.setMargins(if (coolwalk) dp(12) else 0, dp(10), if (coolwalk) 0 else dp(12), 0) })
 
         // speed bubble, bottom left (Waze)
         speedTv = label("0", 26f, pal.text, true)
@@ -311,7 +319,7 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
         exit.setOnClickListener { clearRoute() }
         exit.pressScale()
         etaCard.addView(exit, LinearLayout.LayoutParams(dp(80), dp(40)))
-        root.addView(etaCard, FrameLayout.LayoutParams(dp(520), dp(54), Gravity.BOTTOM or Gravity.START).also { it.setMargins(dp(94), 0, 0, dp(12)) })
+        root.addView(etaCard, FrameLayout.LayoutParams(dp(barW), dp(54), Gravity.BOTTOM or Gravity.START).also { it.setMargins(dp(etaLeft), 0, 0, dp(12)) })
 
         // right-hand buttons
         zoomCol = LinearLayout(this)
@@ -482,6 +490,8 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
         follow = true
         showPuck(true)
         zoomCol.visibility = View.GONE
+        searchBar?.visibility = View.GONE
+        resultsScroll.visibility = View.GONE
         etaCard.visibility = View.VISIBLE
         recenter()
         updateGuidance()
@@ -497,6 +507,7 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
         turnCard.visibility = View.GONE
         etaCard.visibility = View.GONE
         zoomCol.visibility = View.VISIBLE
+        searchBar?.visibility = View.VISIBLE
         if (!keepDest) return
         dest = null
         map.invalidate()

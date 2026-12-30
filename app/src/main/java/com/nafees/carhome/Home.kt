@@ -30,7 +30,23 @@ class HomeActivity : BaseActivity() {
     private var editing = false
     private var firstBuild = true
 
+    private fun wantsAuto() = Prefs.get(this).getString("home_style", "auto") == "auto" && !intent.getBooleanExtra("widgets", false)
+    private var forwarded = false
+
+    /** The Android Auto style home is the default; this widget dashboard stays available. */
+    private fun forwardToAuto(): Boolean {
+        if (!wantsAuto()) return false
+        forwarded = true
+        val i = Intent(this, AutoHomeActivity::class.java)
+        intent.extras?.let { i.putExtras(it) }
+        startActivity(i)
+        overridePendingTransition(0, 0)
+        finish()
+        return true
+    }
+
     override fun buildContent(): View {
+        if (wantsAuto()) return View(this)
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
         root.setPadding(dp(8), dp(2), dp(8), dp(4))
@@ -236,12 +252,14 @@ class HomeActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        if (forwardToAuto()) return
         handleAutostart(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (forwardToAuto()) return
         handleAutostart(intent)
     }
 
@@ -262,12 +280,14 @@ class HomeActivity : BaseActivity() {
     }
 
     override fun onPause() {
+        if (forwarded) { super.onPause(); return }
         AW.stop(this)
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        if (forwarded) return
         AW.start(this)
         rebuild()
         ui.post(refresh)
@@ -292,6 +312,8 @@ class MenuActivity : BaseActivity() {
         val entries = listOf(
             Entry("\uD83E\uDDED", "Dashboard", "speed & trip") { open(DashboardActivity::class.java) },
             Entry("\uD83C\uDFB5", "Music", "art & control") { open(MediaActivity::class.java) },
+            Entry("\uD83C\uDFE0", "Car home", "Android Auto style") { startActivity(Intent(this, AutoHomeActivity::class.java)) },
+            Entry("\uD83D\uDCCA", "Widget dashboard", "your widgets") { startActivity(Intent(this, HomeActivity::class.java).putExtra("widgets", true)) },
             Entry("\uD83C\uDFAC", "Video", "phone videos, YouTube") { open(VideoActivity::class.java) },
             Entry("\uD83D\uDCDE", "Phone", "calls & contacts") { open(PhoneActivity::class.java) },
             Entry("\u26C5", "Weather", "forecast") { open(WeatherActivity::class.java) },

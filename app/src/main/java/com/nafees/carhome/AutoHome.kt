@@ -1,0 +1,296 @@
+package com.nafees.carhome
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextClock
+import android.widget.TextView
+
+/**
+ * Android Auto "Coolwalk" style home: app rail on the left, live map with turn card and ETA in the middle,
+ * message / call card and media card on the right. Reuses the map and navigation from NavActivity.
+ */
+class AutoHomeActivity : NavActivity() {
+    override val isHome = true
+    override val coolwalk = true
+    override val barW = 372
+    override val turnW = 178
+    override val etaLeft = 12
+
+    private lateinit var noteCard: LinearLayout
+    private lateinit var noteApp: TextView
+    private lateinit var noteTitle: TextView
+    private lateinit var noteText: TextView
+    private lateinit var noteBtns: LinearLayout
+    private lateinit var clockBig: TextView
+    private lateinit var weatherTv: TextView
+    private lateinit var mediaCard: FrameLayout
+    private lateinit var artImg: ImageView
+    private lateinit var mTitle: TextView
+    private lateinit var mArtist: TextView
+    private lateinit var mProg: View
+    private lateinit var mProgBg: FrameLayout
+    private lateinit var mPlay: IconView
+    private var lastArt: Bitmap? = null
+    private var dismissed = ""
+    private var shownNote = ""
+
+    private fun panel(): Int = if (pal.dark) 0xF2141A22.toInt() else 0xF2FFFFFF.toInt()
+
+    private fun circleBtn(sizeDp: Int, bg: Int, content: View, onClick: () -> Unit): FrameLayout {
+        val f = FrameLayout(this)
+        val d = GradientDrawable()
+        d.shape = GradientDrawable.OVAL
+        d.setColor(bg)
+        f.background = d
+        f.addView(content, FrameLayout.LayoutParams(dp(sizeDp * 3 / 5), dp(sizeDp * 3 / 5), Gravity.CENTER))
+        f.setOnClickListener { onClick() }
+        f.pressScale()
+        return f
+    }
+
+    private fun buildRail(): View {
+        val rail = LinearLayout(this)
+        rail.orientation = LinearLayout.VERTICAL
+        rail.gravity = Gravity.CENTER_HORIZONTAL
+        rail.setBackgroundColor(if (pal.dark) 0xFF0A0D12.toInt() else 0xFFE9EDF2.toInt())
+        rail.setPadding(0, dp(8), 0, dp(8))
+        val clk = TextClock(this)
+        clk.format12Hour = "h:mm"
+        clk.format24Hour = "HH:mm"
+        clk.textSize = 17f
+        clk.setTextColor(pal.text)
+        clk.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        clk.gravity = Gravity.CENTER
+        rail.addView(clk, LinearLayout.LayoutParams(-1, -2))
+        val batt = makeBattery(11f)
+        batt.gravity = Gravity.CENTER
+        batt.setTextColor(pal.sub)
+        rail.addView(batt, LinearLayout.LayoutParams(-1, -2))
+
+        val sz = 46
+        fun add(v: View) = rail.addView(v, LinearLayout.LayoutParams(dp(sz), dp(sz)).also { it.topMargin = dp(8) })
+        val onAcc = if (pal.dark) 0xFF0B0F14.toInt() else 0xFFFFFFFF.toInt()
+        add(circleBtn(sz, 0xFF1DB954.toInt(), IconView(this, "play", 0xFF0B0F14.toInt())) { open(MediaActivity::class.java) })
+        add(circleBtn(sz, 0xFF2D7FF9.toInt(), IconView(this, "phone", 0xFFFFFFFF.toInt())) { open(PhoneActivity::class.java) })
+        var n = 0
+        for (p in Pins.list(this)) {
+            if (n >= 2) break
+            val ic = try { packageManager.getApplicationIcon(p) } catch (e: Exception) { continue }
+            val iv = ImageView(this)
+            iv.setImageDrawable(ic)
+            iv.setOnClickListener { launchPackage(p) }
+            iv.pressScale()
+            add(iv)
+            n++
+        }
+        rail.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        add(circleBtn(sz, pal.accent, IconView(this, "mic", onAcc)) { startVoice() })
+        add(circleBtn(sz, if (pal.dark) 0x30FFFFFF else 0x22000000, IconView(this, "menu", pal.text)) { open(MenuActivity::class.java) })
+        return rail
+    }
+
+    private fun buildRight(): View {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(4), dp(8), dp(10), dp(8))
+
+        // message / call / clock card
+        noteCard = LinearLayout(this)
+        noteCard.orientation = LinearLayout.VERTICAL
+        noteCard.background = roundBg(panel(), 22)
+        noteCard.setPadding(dp(14), dp(10), dp(14), dp(10))
+        noteApp = label("", 12f, pal.sub, true)
+        noteTitle = label("", 17f, pal.text, true)
+        noteTitle.maxLines = 1
+        noteTitle.ellipsize = android.text.TextUtils.TruncateAt.END
+        noteText = label("", 14f, pal.sub)
+        noteText.maxLines = 2
+        noteText.ellipsize = android.text.TextUtils.TruncateAt.END
+        clockBig = label("", 34f, pal.text, true)
+        weatherTv = label("", 14f, pal.sub)
+        noteBtns = LinearLayout(this)
+        noteBtns.orientation = LinearLayout.HORIZONTAL
+        noteBtns.gravity = Gravity.CENTER_VERTICAL
+        noteCard.addView(noteApp)
+        noteCard.addView(noteTitle)
+        noteCard.addView(noteText)
+        noteCard.addView(clockBig)
+        noteCard.addView(weatherTv)
+        noteCard.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        noteCard.addView(noteBtns, LinearLayout.LayoutParams(-1, dp(40)))
+        noteCard.setOnClickListener { if (Link.connected) open(S25Activity::class.java) else open(WeatherActivity::class.java) }
+        col.addView(noteCard, LinearLayout.LayoutParams(-1, dp(138)))
+
+        // media card
+        mediaCard = FrameLayout(this)
+        mediaCard.background = roundBg(panel(), 22)
+        mediaCard.clipToOutline = true
+        artImg = ImageView(this)
+        artImg.scaleType = ImageView.ScaleType.CENTER_CROP
+        artImg.alpha = 0.9f
+        mediaCard.addView(artImg, FrameLayout.LayoutParams(-1, -1))
+        val scrim = View(this)
+        scrim.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x22000000, 0xEE000000.toInt()))
+        mediaCard.addView(scrim, FrameLayout.LayoutParams(-1, -1))
+        val inner = LinearLayout(this)
+        inner.orientation = LinearLayout.VERTICAL
+        inner.setPadding(dp(14), dp(10), dp(14), dp(10))
+        inner.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        mTitle = label("Nothing playing", 18f, 0xFFFFFFFF.toInt(), true)
+        mTitle.maxLines = 1
+        mTitle.ellipsize = android.text.TextUtils.TruncateAt.END
+        mArtist = label("Tap to open music", 14f, 0xFFCCCCCC.toInt())
+        mArtist.maxLines = 1
+        inner.addView(mTitle)
+        inner.addView(mArtist)
+        mProgBg = FrameLayout(this)
+        mProgBg.setBackgroundColor(0x44FFFFFF)
+        mProg = View(this)
+        mProg.setBackgroundColor(pal.accent)
+        mProgBg.addView(mProg, FrameLayout.LayoutParams(0, -1))
+        inner.addView(mProgBg, LinearLayout.LayoutParams(-1, dp(3)).also { it.topMargin = dp(8); it.bottomMargin = dp(8) })
+        val ctl = LinearLayout(this)
+        ctl.orientation = LinearLayout.HORIZONTAL
+        ctl.gravity = Gravity.CENTER
+        val white = 0xFFFFFFFF.toInt()
+        val onAcc = if (pal.dark) 0xFF0B0F14.toInt() else 0xFFFFFFFF.toInt()
+        ctl.addView(circleBtn(46, 0x33FFFFFF, IconView(this, "prev", white)) { mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        mPlay = IconView(this, "play", onAcc)
+        ctl.addView(circleBtn(54, pal.accent, mPlay) { mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }, LinearLayout.LayoutParams(dp(54), dp(54)).also { it.setMargins(dp(18), 0, dp(18), 0) })
+        ctl.addView(circleBtn(46, 0x33FFFFFF, IconView(this, "next", white)) { mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        inner.addView(ctl, LinearLayout.LayoutParams(-1, dp(56)))
+        mediaCard.addView(inner, FrameLayout.LayoutParams(-1, -1))
+        mediaCard.setOnClickListener { open(MediaActivity::class.java) }
+        col.addView(mediaCard, LinearLayout.LayoutParams(-1, 0, 1f).also { it.topMargin = dp(8) })
+        return col
+    }
+
+    override fun buildContent(): View {
+        val mapPart = super.buildContent()
+        val root = FrameLayout(this)
+        val railW = dp(78)
+        val rightW = dp(304)
+        root.addView(mapPart, FrameLayout.LayoutParams(-1, -1).also { it.leftMargin = railW; it.rightMargin = rightW })
+        root.addView(buildRail(), FrameLayout.LayoutParams(railW, -1, Gravity.START))
+        root.addView(buildRight(), FrameLayout.LayoutParams(rightW, -1, Gravity.END))
+        return root
+    }
+
+    private fun btn(text: String, bg: Int, fg: Int, w: Int, onClick: () -> Unit): TextView {
+        val t = label(text, 14f, fg, true)
+        t.gravity = Gravity.CENTER
+        t.background = roundBg(bg, 20)
+        t.setOnClickListener { onClick() }
+        t.pressScale()
+        noteBtns.addView(t, LinearLayout.LayoutParams(dp(w), dp(38)).also { it.rightMargin = dp(8) })
+        return t
+    }
+
+    private fun updateNote() {
+        val ring = Link.ringing
+        val n = Link.noteList().maxByOrNull { it.time }
+        val show = if (n != null && n.key != dismissed) n else null
+        val key = if (ring) "ring" else show?.key ?: "none"
+        if (key == shownNote) { if (key == "none") updateClock(); return }
+        shownNote = key
+        noteBtns.removeAllViews()
+        val onAcc = if (pal.dark) 0xFF0B0F14.toInt() else 0xFFFFFFFF.toInt()
+        val hideInfo = { v: Int -> noteApp.visibility = v; noteTitle.visibility = v; noteText.visibility = v }
+        if (ring) {
+            hideInfo(View.VISIBLE)
+            clockBig.visibility = View.GONE; weatherTv.visibility = View.GONE
+            noteApp.text = "INCOMING CALL"
+            noteTitle.text = "Call on your S25"
+            noteText.text = ""
+            btn("Answer", 0xFF1DB954.toInt(), 0xFF0B0F14.toInt(), 100) { Link.send("answer") }
+            btn("Decline", 0xFFD93A3A.toInt(), 0xFFFFFFFF.toInt(), 100) { Link.send("reject") }
+        } else if (show != null) {
+            hideInfo(View.VISIBLE)
+            clockBig.visibility = View.GONE; weatherTv.visibility = View.GONE
+            noteApp.text = show.app.uppercase()
+            noteTitle.text = if (show.title.isNotBlank()) show.title else show.app
+            noteText.text = show.text
+            btn("Dismiss", if (pal.dark) 0x30FFFFFF else 0x22000000, pal.text, 96) { dismissed = show.key; shownNote = ""; updateNote() }
+            btn("Open", pal.accent, onAcc, 80) { open(S25Activity::class.java) }
+        } else {
+            hideInfo(View.GONE)
+            clockBig.visibility = View.VISIBLE; weatherTv.visibility = View.VISIBLE
+            updateClock()
+        }
+    }
+
+    private fun updateClock() {
+        val now = java.util.Date()
+        clockBig.text = java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()).format(now)
+        weatherTv.text = Weather.summaryIcon(this) + "  " + Weather.summary(this)
+    }
+
+    private fun updateMedia() {
+        if (NowPlaying.active(this)) {
+            mTitle.text = NowPlaying.title(this) ?: "Playing"
+            mArtist.text = NowPlaying.artist(this) ?: ""
+            mPlay.set(if (NowPlaying.playing(this)) "pause" else "play")
+            val d = NowPlaying.duration(this)
+            val frac = if (d > 0) (NowPlaying.position(this).toFloat() / d).coerceIn(0f, 1f) else 0f
+            val lp = mProg.layoutParams
+            lp.width = (mProgBg.width * frac).toInt()
+            mProg.layoutParams = lp
+            val b = NowPlaying.art(this)
+            if (b !== lastArt) { lastArt = b; if (b != null) artImg.setImageBitmap(b) else artImg.setImageDrawable(null) }
+        } else {
+            mTitle.text = "Nothing playing"
+            mArtist.text = "Tap to open music"
+            mPlay.set("play")
+            if (lastArt != null) { lastArt = null; artImg.setImageDrawable(null) }
+            val lp = mProg.layoutParams
+            lp.width = 0
+            mProg.layoutParams = lp
+        }
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            try { updateNote(); updateMedia() } catch (e: Exception) { }
+            ui.postDelayed(this, 700)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleAutostart(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAutostart(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        shownNote = ""
+        ui.post(tick)
+        OverlayService.sync(this)
+        Obd.autoConnect(this)
+        if (System.currentTimeMillis() - Weather.updatedAt(this) > 30 * 60 * 1000L) Weather.fetch(this) { }
+    }
+
+    /** PhoneLink starts us with autostart=true when the car connects: bring up Headunit Reloaded for the S25. */
+    private fun handleAutostart(i: Intent?) {
+        if (i == null || !i.getBooleanExtra("autostart", false)) return
+        i.removeExtra("autostart")
+        val p = Prefs.get(this)
+        if (!p.getBoolean("auto_hr", true)) return
+        val now = System.currentTimeMillis()
+        if (now - p.getLong("auto_hr_t", 0L) < 30000L) return
+        p.edit().putLong("auto_hr_t", now).apply()
+        ui.postDelayed({ if (isInstalled("gb.xxy.hr")) launchPackage("gb.xxy.hr") }, 1500)
+    }
+}
