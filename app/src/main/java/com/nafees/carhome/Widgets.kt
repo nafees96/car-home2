@@ -38,6 +38,7 @@ class GaugeView(ctx: Context) : View(ctx) {
     var textColor = 0
     var subColor = 0
     var warnAt = 0f        // show in red above this value (0 = never)
+    private var shown = 0f
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun onDraw(c: Canvas) {
@@ -49,8 +50,11 @@ class GaugeView(ctx: Context) : View(ctx) {
         val stroke = max1(s * 0.07f)
         val r = s / 2f - stroke * 1.6f
         val rect = RectF(cx - r, cy - r, cx + r, cy + r)
-        val frac = (value / max).coerceIn(0f, 1f)
+        shown += (value - shown) * 0.22f
+        if (abs(value - shown) > 0.3f) postInvalidateOnAnimation() else shown = value
+        val frac = (shown / max).coerceIn(0f, 1f)
         val warn = warnAt > 0f && value > warnAt
+        if (style == 3) { drawAnalog(c, cx, cy, s, frac, warn); return }
         val col = if (warn) 0xFFFF4D4D.toInt() else arcColor
         if (style != 1) {
             val start = if (style == 2) -90f else 135f
@@ -96,7 +100,7 @@ class GaugeView(ctx: Context) : View(ctx) {
         p.color = if (warn) col else textColor
         p.typeface = Typeface.create("sans-serif-light", Typeface.BOLD)
         p.textSize = s * (if (style == 1) 0.42f else 0.30f)
-        c.drawText(value.toInt().toString(), cx, cy + s * 0.08f, p)
+        c.drawText(shown.toInt().toString(), cx, cy + s * 0.08f, p)
         p.color = subColor
         p.typeface = Typeface.DEFAULT
         p.letterSpacing = 0.1f
@@ -107,6 +111,52 @@ class GaugeView(ctx: Context) : View(ctx) {
             c.drawText(title, cx, cy - s * (if (style == 1) 0.28f else 0.22f), p)
         }
         p.letterSpacing = 0f
+    }
+
+    private fun drawAnalog(c: Canvas, cx: Float, cy: Float, s: Float, frac: Float, warn: Boolean) {
+        val r = s / 2f - s * 0.04f
+        p.shader = null
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = s * 0.02f
+        p.color = trackColor
+        c.drawCircle(cx, cy, r, p)
+        val steps = 12
+        for (i in 0..60) {
+            val ang = Math.toRadians(135.0 + 270.0 * i / 60.0)
+            val big = i % 5 == 0
+            val l = if (big) r * 0.11f else r * 0.05f
+            p.strokeWidth = if (big) s * 0.014f else s * 0.006f
+            p.color = if (big) textColor else subColor
+            c.drawLine(cx + (r * 0.97f * Math.cos(ang)).toFloat(), cy + (r * 0.97f * Math.sin(ang)).toFloat(),
+                cx + ((r * 0.97f - l) * Math.cos(ang)).toFloat(), cy + ((r * 0.97f - l) * Math.sin(ang)).toFloat(), p)
+        }
+        p.style = Paint.Style.FILL
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = s * 0.06f
+        p.typeface = Typeface.DEFAULT_BOLD
+        p.color = textColor
+        for (i in 0..steps step 2) {
+            val ang = Math.toRadians(135.0 + 270.0 * i / steps)
+            val v = (max * i / steps).toInt()
+            c.drawText(v.toString(), cx + (r * 0.70f * Math.cos(ang)).toFloat(), cy + (r * 0.70f * Math.sin(ang)).toFloat() + s * 0.02f, p)
+        }
+        p.typeface = Typeface.DEFAULT
+        p.color = subColor
+        p.textSize = s * 0.06f
+        c.drawText(unit, cx, cy + r * 0.38f, p)
+        p.color = if (warn) 0xFFFF4D4D.toInt() else textColor
+        p.textSize = s * 0.13f
+        p.typeface = Typeface.DEFAULT_BOLD
+        c.drawText(shown.toInt().toString(), cx, cy + r * 0.62f, p)
+        val ang = Math.toRadians(135.0 + 270.0 * frac)
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = s * 0.022f
+        p.color = if (warn) 0xFFFF4D4D.toInt() else arcColor
+        c.drawLine(cx, cy, cx + (r * 0.84f * Math.cos(ang)).toFloat(), cy + (r * 0.84f * Math.sin(ang)).toFloat(), p)
+        p.style = Paint.Style.FILL
+        c.drawCircle(cx, cy, s * 0.035f, p)
+        p.typeface = Typeface.DEFAULT
     }
 
     private fun max1(v: Float): Float = if (v < 4f) 4f else v
@@ -262,11 +312,14 @@ object Widgets {
         WDef("trip", "Trip", listOf(Pair(2, 1), Pair(1, 1), Pair(2, 2))),
         WDef("engine", "Engine summary", listOf(Pair(2, 1), Pair(2, 2))),
         WDef("apps", "Pinned apps", listOf(Pair(4, 1), Pair(2, 1))),
-        WDef("aa", "Android Auto (Headunit)", listOf(Pair(1, 1), Pair(2, 1))),
+        WDef("aa", "Android Auto & CarPlay", listOf(Pair(1, 1), Pair(2, 1))),
         WDef("nav", "Navigate", listOf(Pair(1, 1), Pair(2, 1))),
         WDef("obd", "Car data", listOf(Pair(1, 1), Pair(2, 1))),
         WDef("compass", "Compass & altitude", g),
-        WDef("eq", "Music equalizer", listOf(Pair(2, 1), Pair(4, 1), Pair(1, 1)))
+        WDef("eq", "Music equalizer", listOf(Pair(2, 1), Pair(4, 1), Pair(1, 1))),
+        WDef("road", "Lane view (moves with speed)", listOf(Pair(2, 2), Pair(2, 1), Pair(1, 2))),
+        WDef("aclock", "Analog clock", g),
+        WDef("battery", "Phone battery", g)
     )
 
     const val DEFAULT_LAYOUT = "speed:2x2,clock:2x1,music:2x1,rpm:2x2,trip:2x1,engine:2x1,weather:2x1,aa:1x1,nav:1x1,obd:1x1,apps:4x1"
@@ -323,12 +376,13 @@ object Widgets {
     }
 
     private fun imperial(c: Context) = Prefs.get(c).getString("units", "kmh") == "mph"
-    private fun styleOf(c: Context): Int = when (Prefs.get(c).getString("gauge_style", "arc")) { "digital" -> 1; "ring" -> 2; else -> 0 }
+    private fun styleOf(c: Context): Int = when (Prefs.get(c).getString("gauge_style", "arc")) { "digital" -> 1; "ring" -> 2; "analog" -> 3; else -> 0 }
 
     private fun card(a: BaseActivity, pal: Palette): FrameLayout {
         val f = FrameLayout(a)
         f.background = a.pressable(pal.card, pal.accent and 0x00FFFFFF or 0x55000000, 18)
         f.setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6))
+        f.pressScale()
         return f
     }
 
@@ -367,6 +421,25 @@ object Widgets {
                 card.addView(cv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 WView(card) { cv.heading = Trip.bearing; cv.invalidate() }
             }
+            "road" -> {
+                val card = card(a, pal)
+                val rv = RoadView(a)
+                rv.accent = pal.accent
+                rv.line = pal.sub
+                card.addView(rv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                card.setOnClickListener { a.open(DashboardActivity::class.java) }
+                WView(card) {}
+            }
+            "aclock" -> {
+                val card = card(a, pal)
+                val cv = AnalogClockView(a)
+                cv.ring = pal.sub
+                cv.hand = pal.text
+                cv.accent = pal.accent
+                card.addView(cv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                WView(card) {}
+            }
+            "battery" -> gauge(a, pal, "PHONE", "%", 100f) { Battery.percent(a).coerceAtLeast(0).toFloat() }
             "eq" -> {
                 val card = card(a, pal)
                 val ev = EqView(a)
@@ -520,9 +593,7 @@ object Widgets {
                 card.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 WView(card) {}
             }
-            "aa" -> shortcut(a, pal, "\uD83D\uDCF1", "Android Auto", "from your S25") {
-                if (!a.launchPackage("gb.xxy.hr")) a.toast("Install Headunit Reloaded to use Android Auto from your S25")
-            }
+            "aa" -> shortcut(a, pal, "\uD83D\uDCF1", "Android Auto", "& Apple CarPlay") { a.projection() }
             "nav" -> shortcut(a, pal, "\uD83D\uDDFA\uFE0F", "Navigate", "Waze / Maps") { a.navigate() }
             "obd" -> shortcut(a, pal, "\uD83D\uDD27", "Car data", "OBD2") { a.open(ObdActivity::class.java) }
             else -> WView(card(a, pal)) {}

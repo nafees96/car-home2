@@ -50,6 +50,7 @@
         <activity android:name=".AppsActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".ObdActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".SleepActivity" android:exported="false" android:screenOrientation="landscape" android:excludeFromRecents="true" android:theme="@style/AppTheme" />
+        <activity android:name=".CustomizeActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".ThemesActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".MenuActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".WidgetEditActivity" android:exported="false" android:screenOrientation="landscape" />

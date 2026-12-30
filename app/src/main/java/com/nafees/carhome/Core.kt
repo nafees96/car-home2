@@ -56,6 +56,12 @@ object Theme {
 
     /** mode: auto (night after 18:00 and before 06:00), day, night, amoled */
     fun palette(ctx: Context): Palette {
+        val b = basePalette(ctx)
+        val custom = Prefs.get(ctx).getInt("accent_custom", 0)
+        return if (custom != 0) Palette(b.bg, b.card, b.text, b.sub, custom, b.dark) else b
+    }
+
+    private fun basePalette(ctx: Context): Palette {
         val p = Prefs.get(ctx)
         val mode = p.getString("theme", "auto") ?: "auto"
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -64,7 +70,8 @@ object Theme {
             "night", "amoled" -> true
             else -> hour < 6 || hour >= 18
         }
-        val glass = (p.getString("wall", "off") ?: "off") != "off"   // translucent cards when a wallpaper is showing
+        val glassPref = p.getString("glass", "auto") ?: "auto"
+        val glass = if (glassPref == "solid") false else if (glassPref == "glass") true else (p.getString("wall", "off") ?: "off") != "off"   // translucent cards when a wallpaper is showing
         val presetId = p.getString("preset", "none") ?: "none"
         if (presetId != "none") {
             val tp = Themes.byId(ctx, presetId)
@@ -98,7 +105,8 @@ fun Context.roundBg(color: Int, radiusDp: Int): GradientDrawable {
     val bot = (a shl 24) or (mix(r, 0, if (dark) 0.10f else 0.04f) shl 16) or (mix(g, 0, if (dark) 0.10f else 0.04f) shl 8) or mix(b, 0, if (dark) 0.10f else 0.04f)
     d.orientation = GradientDrawable.Orientation.TOP_BOTTOM
     d.colors = intArrayOf(top, bot)
-    d.cornerRadius = dp(radiusDp).toFloat()
+    val scale = when (Prefs.get(this).getString("radius", "normal")) { "sharp" -> 0.3f; "round" -> 1.7f; else -> 1f }
+    d.cornerRadius = dp(radiusDp).toFloat() * scale
     if (a > 0x30) d.setStroke(dp(1), if (dark) 0x26FFFFFF else 0x18000000)
     return d
 }
@@ -128,6 +136,7 @@ fun Context.tile(pal: Palette, icon: String, title: String, sub: String = "", on
     box.setPadding(dp(6), dp(6), dp(6), dp(6))
     box.isClickable = true
     box.setOnClickListener { onClick() }
+    box.pressScale()
     val ic = label(icon, 32f, pal.text)
     ic.gravity = Gravity.CENTER
     box.addView(ic)
@@ -140,6 +149,17 @@ fun Context.tile(pal: Palette, icon: String, title: String, sub: String = "", on
         box.addView(ss)
     }
     return box
+}
+
+/** Little squash animation when a card is pressed. */
+fun View.pressScale() {
+    setOnTouchListener { v, e ->
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(90).start()
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+        }
+        false
+    }
 }
 
 fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -197,6 +217,10 @@ object NowPlaying {
 
     fun title(c: Context): String? = controller(c)?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
     fun artist(c: Context): String? = controller(c)?.metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+    fun active(c: Context): Boolean {
+        val s = controller(c)?.playbackState?.state ?: return false
+        return s == PlaybackState.STATE_PLAYING || s == PlaybackState.STATE_PAUSED || s == PlaybackState.STATE_BUFFERING
+    }
     fun playing(c: Context): Boolean = controller(c)?.playbackState?.state == PlaybackState.STATE_PLAYING
 
     private var uriKey: String? = null
@@ -315,7 +339,7 @@ object Wall {
 class BottomBar(private val a: BaseActivity, private val pal: Palette) {
     val view = LinearLayout(a)
     private val art = ImageView(a)
-    private val title = a.label("Not playing", 14f, pal.text, true)
+    private val title = a.label("", 14f, pal.text, true)
     private val artist = a.label("", 11f, pal.sub)
     private val playBtn = a.label("\u25B6", 22f, pal.text, true)
     private val temp = a.label("", 14f, pal.text)
@@ -324,6 +348,8 @@ class BottomBar(private val a: BaseActivity, private val pal: Palette) {
     private val appsRow = LinearLayout(a)
     private val closeAll = a.label("\u2715", 18f, pal.text, true)
     private var appsKey = ""
+    private val prevBtn: TextView
+    private val nextBtn: TextView
 
     private fun btn(text: String, size: Float = 22f, click: () -> Unit): TextView {
         val b = a.label(text, size, pal.text, true)
@@ -357,12 +383,15 @@ class BottomBar(private val a: BaseActivity, private val pal: Palette) {
         }
         closeAll.visibility = View.GONE
         add(closeAll, a.dp(34))
-        add(btn("\u23EE", 20f) { a.mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }, a.dp(38))
+        prevBtn = btn("\u23EE", 20f) { a.mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+        add(prevBtn, a.dp(38))
         playBtn.gravity = Gravity.CENTER
         playBtn.background = a.pressable(pal.card, pal.accent, 18)
         playBtn.setOnClickListener { a.mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
         add(playBtn, a.dp(44))
-        add(btn("\u23ED", 20f) { a.mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }, a.dp(38))
+        nextBtn = btn("\u23ED", 20f) { a.mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }
+        add(nextBtn, a.dp(38))
+        prevBtn.visibility = View.GONE; playBtn.visibility = View.GONE; nextBtn.visibility = View.GONE
         art.scaleType = ImageView.ScaleType.CENTER_CROP
         art.visibility = View.GONE
         val artLp = LinearLayout.LayoutParams(a.dp(40), a.dp(40))
@@ -418,12 +447,15 @@ class BottomBar(private val a: BaseActivity, private val pal: Palette) {
 
     fun update() {
         refreshApps()
-        val t = NowPlaying.title(a)
-        title.text = t ?: "Not playing"
+        val live = NowPlaying.active(a)
+        val vis = if (live) View.VISIBLE else View.GONE
+        prevBtn.visibility = vis; playBtn.visibility = vis; nextBtn.visibility = vis
+        val t = if (live) NowPlaying.title(a) else null
+        title.text = t ?: ""
         artist.text = if (t != null) (NowPlaying.artist(a) ?: "") else ""
         playBtn.text = if (NowPlaying.playing(a)) "\u23F8" else "\u25B6"
-        val b = NowPlaying.art(a)
-        if (b !== lastArt) {
+        val b = if (live) NowPlaying.art(a) else null
+        if (b !== lastArt || (b == null && art.visibility == View.VISIBLE)) {
             lastArt = b
             if (b != null) { art.setImageBitmap(b); art.visibility = View.VISIBLE } else art.visibility = View.GONE
         }
@@ -477,6 +509,7 @@ abstract class BaseActivity : Activity() {
         override fun run() {
             bar?.update()
             refreshWallpaper(false)
+            for (b in battViews) b.text = Battery.text(this@BaseActivity)
             ui.postDelayed(this, 1000)
         }
     }
@@ -551,7 +584,30 @@ abstract class BaseActivity : Activity() {
         val t = label(screenTitle, 21f, pal.text, true)
         t.setPadding(dp(14), 0, 0, 0)
         bar.addView(t)
+        bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        bar.addView(makeBattery(16f))
         return bar
+    }
+
+    private val battViews = ArrayList<TextView>()
+    private var liveView: LiveWallView? = null
+    private var liveStyle = ""
+
+    fun makeBattery(size: Float = 16f): TextView {
+        val t = label(Battery.text(this), size, pal.text, true)
+        battViews.add(t)
+        return t
+    }
+
+    private fun ensureLive(mode: String): LiveWallView {
+        val cur = liveView
+        if (cur != null && liveStyle == mode) return cur
+        if (cur != null) rootFrame.removeView(cur)
+        val v = LiveWallView(this, mode, pal.accent, pal.bg, Prefs.get(this).getString("anim", "on") != "off")
+        rootFrame.addView(v, 1, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        liveView = v
+        liveStyle = mode
+        return v
     }
 
     private var mapView: org.osmdroid.views.MapView? = null
@@ -574,6 +630,11 @@ abstract class BaseActivity : Activity() {
         return m
     }
 
+    private fun dimColor(base: Int, light: Int): Int {
+        val k = when (Prefs.get(this).getString("dim", "mid")) { "low" -> 0.5f; "high" -> 1.9f; else -> 1f }
+        return if (pal.dark) ((base * k).toInt().coerceIn(0, 0xE0) shl 24) else ((light * k).toInt().coerceIn(0, 0xE0) shl 24) or 0xFFFFFF
+    }
+
     private fun refreshWallpaper(force: Boolean) {
         val p = Prefs.get(this)
         val mode = p.getString("wall", "off") ?: "off"
@@ -581,9 +642,20 @@ abstract class BaseActivity : Activity() {
         if (!show) {
             if (force || lastWallMode != "off") { wallView.setImageDrawable(null); dimView.setBackgroundColor(0) }
             mapView?.visibility = View.GONE
+            liveView?.visibility = View.GONE
             lastWallMode = "off"
             return
         }
+        if (LiveWallView.ids.contains(mode)) {
+            val lv = ensureLive(mode)
+            lv.visibility = View.VISIBLE
+            mapView?.visibility = View.GONE
+            wallView.setImageDrawable(null)
+            lastWallMode = mode
+            dimView.setBackgroundColor(dimColor(0x30, 0x40))
+            return
+        }
+        liveView?.visibility = View.GONE
         if (mode == "map") {
             val m = ensureMap()
             m.visibility = View.VISIBLE
@@ -625,7 +697,35 @@ abstract class BaseActivity : Activity() {
         dimView.setBackgroundColor(if (pal.dark) 0x88000000.toInt() else 0x66FFFFFF)
     }
 
-    fun open(cls: Class<*>) { startActivity(Intent(this, cls)) }
+    fun open(cls: Class<*>) {
+        startActivity(Intent(this, cls))
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
+
+    /** Android Auto (Headunit Reloaded) or an Apple CarPlay receiver app, if one is installed. */
+    fun projection() {
+        val items = arrayOf("Android Auto  (Headunit Reloaded)", "Apple CarPlay")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Phone projection")
+            .setItems(items) { _, which ->
+                if (which == 0) {
+                    if (!launchPackage("gb.xxy.hr")) toast("Install Headunit Reloaded to use Android Auto")
+                } else {
+                    val pm = packageManager
+                    val q = Intent(Intent.ACTION_MAIN)
+                    q.addCategory(Intent.CATEGORY_LAUNCHER)
+                    val hit = pm.queryIntentActivities(q, 0).firstOrNull {
+                        val l = it.loadLabel(pm).toString().lowercase()
+                        l.contains("carplay") || l.contains("zlink") || l.contains("carlink") || l.contains("carbridge")
+                    }
+                    if (hit != null && launchPackage(hit.activityInfo.packageName)) return@setItems
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle("Apple CarPlay")
+                        .setMessage("Android phones cannot show CarPlay by themselves. It needs a CarPlay receiver app plus a compatible adapter or head unit (for example Zlink or Carlinkit). Install one and it will open from here.")
+                        .setPositiveButton("OK", null).show()
+                }
+            }.show()
+    }
 
     fun navigate() {
         for (pkg in listOf("com.waze", "com.google.android.apps.maps")) {

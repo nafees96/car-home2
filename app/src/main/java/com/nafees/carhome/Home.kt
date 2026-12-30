@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
+import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.GridView
 import android.widget.ScrollView
@@ -22,8 +23,12 @@ class HomeActivity : BaseActivity() {
     override val isHome = true
     private lateinit var pager: Pager
     private lateinit var dots: TextView
+    private lateinit var editBtn: TextView
+    private lateinit var addBtn: TextView
     private var views: List<WView> = emptyList()
     private var ticks = 0
+    private var editing = false
+    private var firstBuild = true
 
     override fun buildContent(): View {
         val root = LinearLayout(this)
@@ -33,8 +38,10 @@ class HomeActivity : BaseActivity() {
         val top = LinearLayout(this)
         top.orientation = LinearLayout.HORIZONTAL
         top.gravity = Gravity.CENTER_VERTICAL
-        top.addView(View(this), LinearLayout.LayoutParams(dp(190), 1))
-        dots = label("", 16f, pal.sub)
+        val batt = makeBattery(17f)
+        batt.setPadding(dp(6), 0, 0, 0)
+        top.addView(batt, LinearLayout.LayoutParams(dp(150), LinearLayout.LayoutParams.WRAP_CONTENT))
+        dots = label("", 15f, pal.sub)
         dots.gravity = Gravity.CENTER
         top.addView(dots, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         fun small(t: String, onClick: () -> Unit): TextView {
@@ -42,24 +49,119 @@ class HomeActivity : BaseActivity() {
             b.gravity = Gravity.CENTER
             b.background = pressable(pal.card, pal.accent, 12)
             b.setOnClickListener { onClick() }
+            b.pressScale()
             return b
         }
-        val lp1 = LinearLayout.LayoutParams(dp(44), dp(34))
-        lp1.leftMargin = dp(4)
-        top.addView(small("\u270E") { open(WidgetEditActivity::class.java) }, lp1)
-        top.addView(small("\uD83D\uDCF1") { safeStart(Intent(android.provider.Settings.ACTION_SETTINGS)) }, LinearLayout.LayoutParams(dp(44), dp(34)).also { it.leftMargin = dp(4) })
-        top.addView(small("\uD83C\uDFA8") { open(ThemesActivity::class.java) }, LinearLayout.LayoutParams(dp(44), dp(34)).also { it.leftMargin = dp(4) })
-        top.addView(small("\u2699") { open(SettingsActivity::class.java) }, LinearLayout.LayoutParams(dp(44), dp(34)).also { it.leftMargin = dp(4) })
+        fun lp() = LinearLayout.LayoutParams(dp(44), dp(34)).also { it.leftMargin = dp(4) }
+        addBtn = small("\uFF0B") { addDialog() }
+        addBtn.visibility = View.GONE
+        top.addView(addBtn, lp())
+        editBtn = small("\u270E") { toggleEdit() }
+        top.addView(editBtn, lp())
+        top.addView(small("\uD83D\uDCF1") { safeStart(Intent(android.provider.Settings.ACTION_SETTINGS)) }, lp())
+        top.addView(small("\uD83C\uDFA8") { open(ThemesActivity::class.java) }, lp())
+        top.addView(small("\u2699") { open(SettingsActivity::class.java) }, lp())
         root.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
 
         pager = Pager(this)
         pager.onPage = { cur, total ->
-            val sb = StringBuilder()
-            for (k in 0 until total) sb.append(if (k == cur) "\u25CF " else "\u25CB ")
-            dots.text = sb.toString().trim()
+            if (!editing) {
+                val sb = StringBuilder()
+                for (k in 0 until total) sb.append(if (k == cur) "\u25CF " else "\u25CB ")
+                dots.text = sb.toString().trim()
+            }
         }
         root.addView(pager, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         return root
+    }
+
+    private fun toggleEdit() {
+        editing = !editing
+        editBtn.text = if (editing) "\u2713" else "\u270E"
+        addBtn.visibility = if (editing) View.VISIBLE else View.GONE
+        dots.text = if (editing) "Edit: hold a widget and drag it onto another to swap" else ""
+        rebuild()
+    }
+
+    private fun addDialog() {
+        val names = Widgets.defs.map { it.name }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("Add a widget").setItems(names) { _, which ->
+            val d = Widgets.defs[which]
+            val items = Widgets.load(this)
+            items.add(Widgets.Item(d.id, d.sizes[0].first, d.sizes[0].second))
+            Widgets.save(this, items)
+            rebuild()
+            pager.post { pager.smoothScrollTo(pager.getChildAt(0).width, 0) }
+        }.show()
+    }
+
+    private fun editBtnView(t: String, onClick: () -> Unit): TextView {
+        val b = label(t, 14f, 0xFFFFFFFF.toInt(), true)
+        b.gravity = Gravity.CENTER
+        b.background = roundBg(0xCC000000.toInt(), 8)
+        b.setOnClickListener { onClick() }
+        return b
+    }
+
+    /** The controls drawn over a widget while editing: move, resize, remove. */
+    private fun overlay(index: Int, item: Widgets.Item, name: String): View {
+        val f = FrameLayout(this)
+        val bg = roundBg(0x99000000.toInt(), 18)
+        bg.setStroke(dp(2), pal.accent)
+        f.background = bg
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.gravity = Gravity.CENTER
+        val nm = label(name, 13f, 0xFFFFFFFF.toInt(), true)
+        nm.gravity = Gravity.CENTER
+        col.addView(nm)
+        col.addView(label("${item.w} \u00D7 ${item.h}", 12f, 0xFFCCCCCC.toInt()).also { it.gravity = Gravity.CENTER })
+        fun row(vararg b: TextView): LinearLayout {
+            val r = LinearLayout(this)
+            r.orientation = LinearLayout.HORIZONTAL
+            r.gravity = Gravity.CENTER
+            for (v in b) r.addView(v, LinearLayout.LayoutParams(dp(34), dp(30)).also { it.setMargins(dp(2), dp(3), dp(2), 0) })
+            return r
+        }
+        fun change(block: (MutableList<Widgets.Item>) -> Unit) {
+            val items = Widgets.load(this)
+            block(items)
+            Widgets.save(this, items)
+            rebuild()
+        }
+        col.addView(row(
+            editBtnView("\u25C0") { change { l -> if (index > 0) l.add(index - 1, l.removeAt(index)) } },
+            editBtnView("\u25B6") { change { l -> if (index < l.size - 1) l.add(index + 1, l.removeAt(index)) } },
+            editBtnView("\u2715") { change { l -> l.removeAt(index) } }
+        ))
+        col.addView(row(
+            editBtnView("W\u2212") { change { l -> l[index].w = (l[index].w - 1).coerceAtLeast(1) } },
+            editBtnView("W+") { change { l -> l[index].w = (l[index].w + 1).coerceAtMost(4) } },
+            editBtnView("H\u2195") { change { l -> l[index].h = if (l[index].h >= 2) 1 else 2 } }
+        ))
+        f.addView(col, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // hold and drag onto another widget to swap places
+        f.setOnLongClickListener { v ->
+            val data = android.content.ClipData.newPlainText("w", index.toString())
+            val sb = View.DragShadowBuilder(v)
+            if (android.os.Build.VERSION.SDK_INT >= 24) v.startDragAndDrop(data, sb, null, 0) else @Suppress("DEPRECATION") v.startDrag(data, sb, null, 0)
+            true
+        }
+        f.setOnDragListener { v, ev ->
+            when (ev.action) {
+                android.view.DragEvent.ACTION_DRAG_STARTED -> true
+                android.view.DragEvent.ACTION_DRAG_ENTERED -> { v.alpha = 0.6f; true }
+                android.view.DragEvent.ACTION_DRAG_EXITED, android.view.DragEvent.ACTION_DRAG_ENDED -> { v.alpha = 1f; true }
+                android.view.DragEvent.ACTION_DROP -> {
+                    v.alpha = 1f
+                    val from = ev.clipData?.getItemAt(0)?.text?.toString()?.toIntOrNull()
+                    if (from != null && from != index) change { l -> l.add(index, l.removeAt(from)) }
+                    true
+                }
+                else -> true
+            }
+        }
+        return f
     }
 
     private fun rebuild() {
@@ -67,6 +169,7 @@ class HomeActivity : BaseActivity() {
         val pages = Widgets.pages(items)
         val built = ArrayList<WView>()
         val pageViews = ArrayList<View>()
+        var n = 0
         for (pg in pages) {
             val grid = GridLayout(this)
             grid.columnCount = 4
@@ -74,6 +177,14 @@ class HomeActivity : BaseActivity() {
             for ((item, r, c) in pg) {
                 val wv = Widgets.build(this, pal, item.id)
                 built.add(wv)
+                val cell: View
+                if (editing) {
+                    val wrap = FrameLayout(this)
+                    wrap.addView(wv.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                    val idx = items.indexOf(item)
+                    wrap.addView(overlay(idx, item, Widgets.def(item.id)?.name ?: item.id), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                    cell = wrap
+                } else cell = wv.view
                 val lp = GridLayout.LayoutParams(
                     GridLayout.spec(r, item.h.coerceIn(1, 2), GridLayout.FILL, 1f),
                     GridLayout.spec(c, item.w.coerceIn(1, 4), GridLayout.FILL, 1f)
@@ -81,17 +192,26 @@ class HomeActivity : BaseActivity() {
                 lp.width = 0
                 lp.height = 0
                 lp.setMargins(dp(4), dp(4), dp(4), dp(4))
-                grid.addView(wv.view, lp)
+                grid.addView(cell, lp)
+                if (firstBuild && !editing) {   // widgets slide up one after another when the screen opens
+                    cell.alpha = 0f
+                    cell.translationY = dp(24).toFloat()
+                    cell.animate().alpha(1f).translationY(0f).setStartDelay(n * 55L).setDuration(380).start()
+                }
+                n++
             }
             pageViews.add(grid)
         }
+        firstBuild = false
         if (pageViews.isEmpty()) {
-            val t = label("No widgets yet. Tap \u270E to add some.", 20f, pal.sub)
+            val t = label("No widgets yet. Tap \u270E, then \uFF0B to add some.", 20f, pal.sub)
             t.gravity = Gravity.CENTER
             pageViews.add(t)
         }
         views = built
+        val keep = pager.scrollX
         pager.setPages(pageViews)
+        if (editing && keep > 0) pager.post { pager.scrollTo(keep, 0) }
     }
 
     private val refresh = object : Runnable {
@@ -155,13 +275,12 @@ class MenuActivity : BaseActivity() {
             Entry("\uD83D\uDDFA\uFE0F", "Navigate", "Waze / Maps") { navigate() },
             Entry("\uD83D\uDD27", "Car data", "OBD2 live") { open(ObdActivity::class.java) },
             Entry("\uD83E\uDDE9", "Apps", "hold to pin") { open(AppsActivity::class.java) },
-            Entry("\uD83D\uDCF1", "Android Auto", "from your S25") {
-                if (!launchPackage("gb.xxy.hr")) toast("Install Headunit Reloaded to use Android Auto from your S25")
-            },
+            Entry("\uD83D\uDCF1", "Android Auto", "& Apple CarPlay") { projection() },
             Entry("\uD83D\uDCC8", "Trips", "history & awards") { open(TripsActivity::class.java) },
             Entry("\uD83D\uDEE0\uFE0F", "Service", "maintenance") { open(ServiceActivity::class.java) },
             Entry("\u270E", "Widgets", "customize home") { open(WidgetEditActivity::class.java) },
             Entry("\uD83C\uDFA8", "Themes", "looks & moods") { open(ThemesActivity::class.java) },
+            Entry("\uD83C\uDF9B\uFE0F", "Customize", "colours, wallpaper") { open(CustomizeActivity::class.java) },
             Entry("\uD83D\uDCF1", "Phone settings", "Wi-Fi, display\u2026") { safeStart(Intent(android.provider.Settings.ACTION_SETTINGS)) },
             Entry("\u2699\uFE0F", "Settings", "Car Home options") { open(SettingsActivity::class.java) }
         )

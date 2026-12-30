@@ -61,8 +61,9 @@ class SettingsActivity : BaseActivity() {
         }
         option(col, "Theme", "theme", "auto", listOf("auto" to "Auto day/night", "day" to "Always day", "night" to "Always night", "amoled" to "Black"), true)
         option(col, "Accent colour", "accent", "blue", listOf("blue" to "Blue", "red" to "Red", "green" to "Green", "purple" to "Purple", "orange" to "Orange", "white" to "White"), true)
-        option(col, "Gauge style", "gauge_style", "arc", listOf("arc" to "Arc", "ring" to "Ring", "digital" to "Digital number"))
-        option(col, "Wallpaper", "wall", "off", listOf("off" to "Off", "glow" to "Accent glow", "art" to "Album art (blurred)", "photo" to "My photo", "map" to "Live map (internet)"), true)
+        option(col, "Gauge style", "gauge_style", "arc", listOf("arc" to "Arc", "ring" to "Ring", "digital" to "Digital number", "analog" to "Analog needle"))
+        action(col, "Customize: colours, wallpapers, dials, corners") { startActivity(Intent(this, CustomizeActivity::class.java)) }
+        option(col, "Wallpaper", "wall", "off", listOf("off" to "Off", "glow" to "Accent glow", "art" to "Album art (blurred)", "photo" to "My photo", "map" to "Live map (internet)") + LiveWallView.ids.indices.map { LiveWallView.ids[it] to ("Live: " + LiveWallView.names[it]) }, true)
         option(col, "Wallpaper on every screen", "wall_all", "off", listOf("off" to "Home only", "on" to "All screens"), true)
         action(col, "Choose wallpaper photo") {
             val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
