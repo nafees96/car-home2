@@ -19,7 +19,7 @@ import android.widget.TextView
 class AutoHomeActivity : NavActivity() {
     override val isHome = true
     override val coolwalk = true
-    override val barW = 372
+    override val barW = 290
     override val turnW = 178
     override val etaLeft = 12
 
@@ -38,6 +38,17 @@ class AutoHomeActivity : NavActivity() {
     private lateinit var mProgBg: FrameLayout
     private lateinit var mPlay: IconView
     private var lastArt: Bitmap? = null
+    private lateinit var railView: View
+    private lateinit var rightView: View
+    private lateinit var mapBox: FrameLayout
+    private var expanded = false
+    private var builtProvider = "builtin"
+    private lateinit var expandBtn: TextView
+    private var extIcon: ImageView? = null
+    private var extTitle: TextView? = null
+    private var extText: TextView? = null
+    private var extSpeed: TextView? = null
+    private var extHint: TextView? = null
     private var dismissed = ""
     private var shownNote = ""
 
@@ -172,15 +183,169 @@ class AutoHomeActivity : NavActivity() {
         return col
     }
 
+    private fun provider(): String = Prefs.get(this).getString("map_app", "builtin") ?: "builtin"
+    private fun pkgOf(p: String) = if (p == "waze") NavNotif.WAZE else NavNotif.GMAPS
+    private fun nameOf(p: String) = if (p == "waze") "Waze" else "Google Maps"
+
+    private fun goTo(q: String) {
+        if (q.isBlank()) return
+        val e = java.net.URLEncoder.encode(q, "UTF-8")
+        val p = builtProvider
+        if (!isInstalled(pkgOf(p))) { toast("Install ${nameOf(p)} on this phone first"); return }
+        val uri = if (p == "waze") "waze://?q=$e&navigate=yes" else "google.navigation:q=$e"
+        safeStart(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(uri)).setPackage(pkgOf(p)), "Could not open ${nameOf(p)}")
+    }
+
+    private fun notifAccessOn(): Boolean {
+        val flat = android.provider.Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
+        return flat.contains(packageName)
+    }
+
+    /** Small panel that stands in for the map when Waze or Google Maps is chosen. */
+    private fun buildExt(): View {
+        val p = builtProvider
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.background = roundBg(panel(), 22)
+        col.setPadding(dp(14), dp(12), dp(14), dp(12))
+        val brand = if (p == "waze") 0xFF33CCFF.toInt() else 0xFF4285F4.toInt()
+        val head = label(nameOf(p), 22f, brand, true)
+        head.setPadding(0, 0, dp(100), 0)
+        col.addView(head)
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.background = roundBg(if (pal.dark) 0x30FFFFFF else 0x14000000, 24)
+        row.setPadding(dp(14), 0, dp(4), 0)
+        val et = android.widget.EditText(this)
+        et.hint = "Where to?"
+        et.setHintTextColor(pal.sub)
+        et.setTextColor(pal.text)
+        et.textSize = 17f
+        et.setSingleLine(true)
+        et.background = null
+        et.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+        et.setOnEditorActionListener { _, _, _ -> goTo(et.text.toString()); true }
+        row.addView(et, LinearLayout.LayoutParams(0, -1, 1f))
+        row.addView(circleBtn(40, brand, IconView(this, "search", 0xFFFFFFFF.toInt())) { goTo(et.text.toString()) }, LinearLayout.LayoutParams(dp(40), dp(40)))
+        col.addView(row, LinearLayout.LayoutParams(-1, dp(48)).also { it.topMargin = dp(10) })
+
+        val live = LinearLayout(this)
+        live.orientation = LinearLayout.HORIZONTAL
+        live.gravity = Gravity.CENTER_VERTICAL
+        live.background = roundBg(if (pal.dark) 0x20FFFFFF else 0x10000000, 18)
+        live.setPadding(dp(12), dp(8), dp(12), dp(8))
+        val ic = ImageView(this)
+        ic.setBackgroundColor(0)
+        extIcon = ic
+        live.addView(ic, LinearLayout.LayoutParams(dp(60), dp(60)))
+        val tc = LinearLayout(this)
+        tc.orientation = LinearLayout.VERTICAL
+        val t1 = label("Not navigating", 20f, pal.text, true)
+        t1.maxLines = 2
+        val t2 = label("", 14f, pal.sub)
+        t2.maxLines = 2
+        extTitle = t1
+        extText = t2
+        tc.addView(t1)
+        tc.addView(t2)
+        live.addView(tc, LinearLayout.LayoutParams(0, -2, 1f).also { it.leftMargin = dp(12) })
+        val sp = label("0", 22f, pal.text, true)
+        sp.gravity = Gravity.CENTER
+        sp.background = roundBg(if (pal.dark) 0x30FFFFFF else 0x18000000, 28)
+        extSpeed = sp
+        live.addView(sp, LinearLayout.LayoutParams(dp(56), dp(56)))
+        col.addView(live, LinearLayout.LayoutParams(-1, 0, 1f).also { it.topMargin = dp(10) })
+
+        val hint = label("", 12f, pal.sub)
+        extHint = hint
+        col.addView(hint, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(6) })
+
+        val open = label("Open ${nameOf(p)} full screen", 16f, 0xFFFFFFFF.toInt(), true)
+        open.gravity = Gravity.CENTER
+        open.background = roundBg(brand, 24)
+        open.setOnClickListener { openExternal() }
+        open.pressScale()
+        col.addView(open, LinearLayout.LayoutParams(-1, dp(46)).also { it.topMargin = dp(8) })
+        return col
+    }
+
+    private fun openExternal() {
+        val pk = pkgOf(builtProvider)
+        if (!launchPackage(pk)) toast("${nameOf(builtProvider)} is not installed on this phone")
+    }
+
+    private fun applyExpanded() {
+        railView.visibility = if (expanded) View.GONE else View.VISIBLE
+        rightView.visibility = if (expanded) View.GONE else View.VISIBLE
+        val lp = mapBox.layoutParams as FrameLayout.LayoutParams
+        lp.leftMargin = if (expanded) 0 else dp(78)
+        lp.rightMargin = if (expanded) 0 else dp(304)
+        mapBox.layoutParams = lp
+        expandBtn.text = if (expanded) "\u2921" else "\u2922"
+    }
+
     override fun buildContent(): View {
+        builtProvider = provider()
         val mapPart = super.buildContent()
         val root = FrameLayout(this)
         val railW = dp(78)
         val rightW = dp(304)
-        root.addView(mapPart, FrameLayout.LayoutParams(-1, -1).also { it.leftMargin = railW; it.rightMargin = rightW })
-        root.addView(buildRail(), FrameLayout.LayoutParams(railW, -1, Gravity.START))
-        root.addView(buildRight(), FrameLayout.LayoutParams(rightW, -1, Gravity.END))
+        mapBox = FrameLayout(this)
+        mapBox.addView(mapPart, FrameLayout.LayoutParams(-1, -1))
+        if (builtProvider != "builtin") {
+            mapPart.visibility = View.GONE
+            mapBox.addView(buildExt(), FrameLayout.LayoutParams(-1, -1).also { it.setMargins(dp(8), dp(8), dp(8), dp(8)) })
+        }
+        // provider switch + expand, top right of the map area
+        val tools = LinearLayout(this)
+        tools.orientation = LinearLayout.HORIZONTAL
+        val pv = label(if (builtProvider == "waze") "W" else if (builtProvider == "google") "G" else "\uD83D\uDDFA", 18f, pal.text, true)
+        pv.gravity = Gravity.CENTER
+        pv.background = roundBg(panel(), 22)
+        pv.elevation = dp(6).toFloat()
+        pv.setOnClickListener {
+            val nx = when (builtProvider) { "builtin" -> "waze"; "waze" -> "google"; else -> "builtin" }
+            Prefs.get(this).edit().putString("map_app", nx).apply()
+            toast("Map: " + (if (nx == "builtin") "built-in" else nameOf(nx)))
+            recreate()
+        }
+        pv.pressScale()
+        tools.addView(pv, LinearLayout.LayoutParams(dp(44), dp(44)).also { it.rightMargin = dp(6) })
+        expandBtn = label("\u2922", 22f, pal.text, true)
+        expandBtn.gravity = Gravity.CENTER
+        expandBtn.background = roundBg(panel(), 22)
+        expandBtn.elevation = dp(6).toFloat()
+        expandBtn.setOnClickListener {
+            if (builtProvider == "builtin") { expanded = !expanded; applyExpanded() } else openExternal()
+        }
+        expandBtn.pressScale()
+        tools.addView(expandBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
+        mapBox.addView(tools, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).also { it.setMargins(0, dp(10), dp(10), 0) })
+
+        railView = buildRail()
+        rightView = buildRight()
+        root.addView(mapBox, FrameLayout.LayoutParams(-1, -1).also { it.leftMargin = railW; it.rightMargin = rightW })
+        root.addView(railView, FrameLayout.LayoutParams(railW, -1, Gravity.START))
+        root.addView(rightView, FrameLayout.LayoutParams(rightW, -1, Gravity.END))
         return root
+    }
+
+    private fun updateExt() {
+        val t = extTitle ?: return
+        val info = NavNotif.get(pkgOf(builtProvider))
+        extSpeed?.text = Trip.shownKmh().toInt().toString()
+        if (info != null) {
+            t.text = if (info.title.isNotBlank()) info.title else info.text
+            extText?.text = if (info.title.isNotBlank()) info.text + (if (info.sub.isNotBlank()) "\n" + info.sub else "") else info.sub
+            val b = info.icon
+            if (b != null) extIcon?.setImageBitmap(b) else extIcon?.setImageDrawable(null)
+        } else {
+            t.text = "Not navigating"
+            extText?.text = "Type a place above, or open ${nameOf(builtProvider)}"
+            extIcon?.setImageDrawable(null)
+        }
+        extHint?.text = if (notifAccessOn()) "" else "Allow notification access for Car Home (Settings) to see turn info here"
     }
 
     private fun btn(text: String, bg: Int, fg: Int, w: Int, onClick: () -> Unit): TextView {
@@ -257,7 +422,7 @@ class AutoHomeActivity : NavActivity() {
 
     private val tick = object : Runnable {
         override fun run() {
-            try { updateNote(); updateMedia() } catch (e: Exception) { }
+            try { updateNote(); updateMedia(); if (builtProvider != "builtin") updateExt() } catch (e: Exception) { }
             ui.postDelayed(this, 700)
         }
     }
@@ -275,6 +440,7 @@ class AutoHomeActivity : NavActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (provider() != builtProvider) { recreate(); return }
         shownNote = ""
         ui.post(tick)
         OverlayService.sync(this)

@@ -689,7 +689,7 @@ abstract class BaseActivity : Activity() {
         cfg.osmdroidBasePath = File(cacheDir, "osm")
         cfg.osmdroidTileCache = File(cacheDir, "osm/tiles")
         val m = org.osmdroid.views.MapView(this)
-        MapStyle.apply(m, pal.dark)
+        MapStyle.apply(this, m, pal.dark)
         m.setMultiTouchControls(false)
         m.zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
         m.controller.setZoom(16.5)

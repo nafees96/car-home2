@@ -34,14 +34,35 @@ import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sqrt
 
-/** Clean CARTO map tiles (calm like Google Maps / Waze), scaled up so street names are readable on the car screen. */
+/** Map tiles. CARTO now wants an API key, so we use OpenStreetMap and Esri tiles, which work without one. */
 object MapStyle {
-    fun apply(map: MapView, dark: Boolean) {
-        val path = if (dark) "dark_all/" else "rastertiles/voyager/"
-        val bases = arrayOf("a", "b", "c", "d").map { "https://$it.basemaps.cartocdn.com/$path" }.toTypedArray()
-        map.setTileSource(XYTileSource(if (dark) "CartoDark" else "CartoVoyager", 0, 19, 256, ".png", bases, "\u00A9 OpenStreetMap contributors \u00A9 CARTO"))
+    private class Zyx(name: String, maxZ: Int, base: String) :
+        org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase(name, 0, maxZ, 256, "", arrayOf(base), "\u00A9 Esri, OpenStreetMap contributors") {
+        override fun getTileURLString(i: Long): String =
+            baseUrl + org.osmdroid.util.MapTileIndex.getZoom(i) + "/" + org.osmdroid.util.MapTileIndex.getY(i) + "/" + org.osmdroid.util.MapTileIndex.getX(i)
+    }
+
+    private const val ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/"
+
+    fun apply(c: Context, map: MapView, dark: Boolean) {
+        var style = Prefs.get(c).getString("map_tiles", "auto") ?: "auto"
+        if (style == "auto") style = if (dark) "dark" else "osm"
+        when (style) {
+            "esri" -> map.setTileSource(Zyx("EsriStreet", 19, ESRI + "World_Street_Map/MapServer/tile/"))
+            "dark" -> {
+                map.setTileSource(Zyx("EsriDark", 16, ESRI + "Canvas/World_Dark_Gray_Base/MapServer/tile/"))
+                try {   // street names on top of the dark base
+                    val prov = org.osmdroid.tileprovider.MapTileProviderBasic(c, Zyx("EsriDarkLabels", 16, ESRI + "Canvas/World_Dark_Gray_Reference/MapServer/tile/"))
+                    val ov = org.osmdroid.views.overlay.TilesOverlay(prov, c)
+                    ov.loadingBackgroundColor = android.graphics.Color.TRANSPARENT
+                    ov.loadingLineColor = android.graphics.Color.TRANSPARENT
+                    map.overlays.add(0, ov)
+                } catch (e: Exception) { }
+            }
+            else -> map.setTileSource(org.osmdroid.tileprovider.tilesource.TileSourceFactory.MAPNIK)
+        }
         map.isTilesScaledToDpi = true
-        map.tilesScaleFactor = 1.7f
+        map.tilesScaleFactor = 1.6f
     }
 }
 
@@ -211,7 +232,7 @@ open class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
 
         val root = FrameLayout(this)
         map = MapView(this)
-        MapStyle.apply(map, pal.dark)
+        MapStyle.apply(this, map, pal.dark)
         map.setMultiTouchControls(true)
         map.zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
         map.controller.setZoom(17.0)

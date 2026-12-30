@@ -20,7 +20,13 @@ import android.widget.SeekBar
 import android.widget.TextView
 
 /** Does nothing by itself. Once the user switches on "notification access" for Car Home, Android lets us read the song title. */
-class NowPlayingService : NotificationListenerService()
+class NowPlayingService : NotificationListenerService() {
+    override fun onListenerConnected() {
+        try { activeNotifications?.forEach { NavNotif.take(this, it) } } catch (e: Exception) { }
+    }
+    override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification) { NavNotif.take(this, sbn) }
+    override fun onNotificationRemoved(sbn: android.service.notification.StatusBarNotification) { NavNotif.drop(sbn) }
+}
 
 /** Full-screen player: big cover on the left, controls on the right, blurred cover as the background. */
 class MediaActivity : BaseActivity() {
