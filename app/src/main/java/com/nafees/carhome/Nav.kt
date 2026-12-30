@@ -1,5 +1,10 @@
 package com.nafees.carhome
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.speech.tts.TextToSpeech
 import android.text.InputType
 import android.view.Gravity
@@ -14,7 +19,7 @@ import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.tileprovider.tilesource.XYTileSource
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
@@ -23,24 +28,124 @@ import org.osmdroid.views.overlay.Polyline
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sqrt
 
-/** Own map with place search (OpenStreetMap / Nominatim) and driving directions (OSRM). Needs internet. Experimental. */
+/** Clean CARTO map tiles (calm like Google Maps / Waze), scaled up so street names are readable on the car screen. */
+object MapStyle {
+    fun apply(map: MapView, dark: Boolean) {
+        val path = if (dark) "dark_all/" else "rastertiles/voyager/"
+        val bases = arrayOf("a", "b", "c", "d").map { "https://$it.basemaps.cartocdn.com/$path" }.toTypedArray()
+        map.setTileSource(XYTileSource(if (dark) "CartoDark" else "CartoVoyager", 0, 19, 256, ".png", bases, "\u00A9 OpenStreetMap contributors \u00A9 CARTO"))
+        map.isTilesScaledToDpi = true
+        map.tilesScaleFactor = 1.7f
+    }
+}
+
+/** The big arrow in the turn banner. */
+class ManeuverView(ctx: Context) : View(ctx) {
+    var kind = "straight"
+    var color = 0xFFFFFFFF.toInt()
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+
+    fun set(k: String) { if (k != kind) { kind = k; invalidate() } }
+
+    override fun onDraw(c: Canvas) {
+        val s = minOf(width, height).toFloat()
+        val cx = width / 2f
+        val cy = height / 2f
+        p.color = color
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeJoin = Paint.Join.ROUND
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = s * 0.13f
+        fun head(x: Float, y: Float, dx: Float, dy: Float) {
+            // arrow head at (x,y) pointing in direction (dx,dy)
+            val l = s * 0.2f
+            val nx = -dy
+            val ny = dx
+            path.reset()
+            path.moveTo(x - dx * l + nx * l, y - dy * l + ny * l)
+            path.lineTo(x, y)
+            path.lineTo(x - dx * l - nx * l, y - dy * l - ny * l)
+            c.drawPath(path, p)
+        }
+        when {
+            kind == "arrive" -> {
+                p.style = Paint.Style.FILL
+                c.drawCircle(cx, cy - s * 0.1f, s * 0.26f, p)
+                path.reset(); path.moveTo(cx - s * 0.2f, cy + s * 0.04f); path.lineTo(cx, cy + s * 0.4f); path.lineTo(cx + s * 0.2f, cy + s * 0.04f); path.close()
+                c.drawPath(path, p)
+                p.color = 0x66000000
+                c.drawCircle(cx, cy - s * 0.1f, s * 0.1f, p)
+            }
+            kind == "round" -> {
+                c.drawCircle(cx, cy + s * 0.08f, s * 0.24f, p)
+                c.drawLine(cx, cy + s * 0.4f, cx, cy + s * 0.32f, p)
+                c.drawLine(cx + s * 0.2f, cy - s * 0.1f, cx + s * 0.36f, cy - s * 0.3f, p)
+                head(cx + s * 0.36f, cy - s * 0.3f, 0.5f, -0.85f)
+            }
+            kind == "uturn" -> {
+                path.reset(); path.moveTo(cx - s * 0.18f, cy + s * 0.38f); path.lineTo(cx - s * 0.18f, cy - s * 0.1f)
+                path.quadTo(cx - s * 0.18f, cy - s * 0.38f, cx + s * 0.08f, cy - s * 0.38f)
+                path.quadTo(cx + s * 0.34f, cy - s * 0.38f, cx + s * 0.34f, cy - s * 0.1f); path.lineTo(cx + s * 0.34f, cy + s * 0.12f)
+                c.drawPath(path, p)
+                head(cx + s * 0.34f, cy + s * 0.14f, 0f, 1f)
+            }
+            kind.contains("left") || kind.contains("right") -> {
+                val d = if (kind.contains("left")) -1f else 1f
+                val sharp = kind.contains("sharp")
+                val slight = kind.contains("slight")
+                path.reset()
+                path.moveTo(cx - d * s * 0.1f, cy + s * 0.4f)
+                if (slight) {
+                    path.lineTo(cx - d * s * 0.1f, cy)
+                    path.lineTo(cx + d * s * 0.2f, cy - s * 0.3f)
+                    c.drawPath(path, p); head(cx + d * s * 0.2f, cy - s * 0.3f, d * 0.7f, -0.7f)
+                } else if (sharp) {
+                    path.lineTo(cx - d * s * 0.1f, cy - s * 0.1f)
+                    path.lineTo(cx + d * s * 0.2f, cy + s * 0.15f)
+                    c.drawPath(path, p); head(cx + d * s * 0.2f, cy + s * 0.15f, d * 0.7f, 0.7f)
+                } else {
+                    path.lineTo(cx - d * s * 0.1f, cy - s * 0.05f)
+                    path.quadTo(cx - d * s * 0.1f, cy - s * 0.25f, cx + d * s * 0.1f, cy - s * 0.25f)
+                    path.lineTo(cx + d * s * 0.32f, cy - s * 0.25f)
+                    c.drawPath(path, p); head(cx + d * s * 0.34f, cy - s * 0.25f, d, 0f)
+                }
+            }
+            else -> {
+                c.drawLine(cx, cy + s * 0.4f, cx, cy - s * 0.3f, p)
+                head(cx, cy - s * 0.34f, 0f, -1f)
+            }
+        }
+    }
+}
+
+/** Own map with place search (OpenStreetMap / Nominatim) and driving directions (OSRM), laid out like Google Maps and Waze. Needs internet. */
 class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
     override val showBack = false
     override val showBar = false
 
-    private class Step(val text: String, val dist: Double, val lat: Double, val lon: Double)
-    private class Place(val name: String, val lat: Double, val lon: Double)
+    private class Step(val text: String, val road: String, val icon: String, val lat: Double, val lon: Double)
+    private class Place(val name: String, val sub: String, val lat: Double, val lon: Double)
 
     private lateinit var map: MapView
     private lateinit var search: EditText
     private lateinit var results: LinearLayout
     private lateinit var resultsScroll: ScrollView
-    private lateinit var banner: TextView
-    private lateinit var info: TextView
+    private lateinit var turnCard: LinearLayout
+    private lateinit var turnIcon: ManeuverView
+    private lateinit var turnDist: TextView
+    private lateinit var turnRoad: TextView
+    private lateinit var etaCard: LinearLayout
+    private lateinit var etaTv: TextView
+    private lateinit var speedTv: TextView
+    private lateinit var puck: View
+    private lateinit var zoomCol: LinearLayout
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var steps: List<Step> = emptyList()
@@ -51,22 +156,44 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
     private var follow = true
     private var totalDist = 0.0
     private var totalDur = 0.0
-    private var routeOverlay: Polyline? = null
+    private var casing: Polyline? = null
+    private var routeLine: Polyline? = null
     private var destMarker: Marker? = null
+    private var dot: Marker? = null
     private var lastReroute = 0L
+    private var lastZoomAt = 0L
 
     override fun onInit(status: Int) {
         ttsReady = status == TextToSpeech.SUCCESS
         if (ttsReady) tts?.language = Locale.getDefault()
     }
 
-    private fun circle(text: String, onClick: () -> Unit): TextView {
-        val t = label(text, 20f, pal.text, true)
-        t.gravity = Gravity.CENTER
-        t.background = roundBg(if (pal.dark) 0xE6141A22.toInt() else 0xE6FFFFFF.toInt(), 24)
-        t.setOnClickListener { onClick() }
-        t.pressScale()
-        return t
+    private fun glass(): Int = if (pal.dark) 0xF0161B24.toInt() else 0xF2FFFFFF.toInt()
+
+    private fun roundButton(kind: String, size: Int, onClick: () -> Unit): FrameLayout {
+        val f = FrameLayout(this)
+        f.background = roundBg(glass(), size / 2)
+        f.elevation = dp(6).toFloat()
+        f.addView(IconView(this, kind, pal.text), FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER))
+        f.setOnClickListener { onClick() }
+        f.pressScale()
+        return f
+    }
+
+    private fun puckBitmap(): Bitmap {
+        val s = dp(64)
+        val b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = pal.accent and 0x00FFFFFF or 0x33000000
+        c.drawCircle(s / 2f, s / 2f, s / 2f, p)
+        p.color = 0xFFFFFFFF.toInt()
+        c.drawCircle(s / 2f, s / 2f, s * 0.3f, p)
+        p.color = pal.accent
+        val path = Path()
+        path.moveTo(s / 2f, s * 0.24f); path.lineTo(s * 0.67f, s * 0.68f); path.lineTo(s / 2f, s * 0.58f); path.lineTo(s * 0.33f, s * 0.68f); path.close()
+        c.drawPath(path, p)
+        return b
     }
 
     override fun buildContent(): View {
@@ -78,79 +205,133 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
 
         val root = FrameLayout(this)
         map = MapView(this)
-        map.setTileSource(TileSourceFactory.MAPNIK)
+        MapStyle.apply(map, pal.dark)
         map.setMultiTouchControls(true)
         map.zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
-        map.controller.setZoom(16.5)
-        if (pal.dark) map.overlayManager.tilesOverlay.setColorFilter(org.osmdroid.views.overlay.TilesOverlay.INVERT_COLORS)
+        map.controller.setZoom(17.0)
         map.setOnTouchListener { _, e ->
-            if (e.actionMasked == android.view.MotionEvent.ACTION_MOVE) follow = false
+            if (e.actionMasked == android.view.MotionEvent.ACTION_MOVE && follow) { follow = false; showPuck(false) }
             false
         }
         root.addView(map, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         if (Trip.hasFix) map.controller.setCenter(GeoPoint(Trip.lat, Trip.lon))
 
-        // top: back + search box
-        val top = LinearLayout(this)
-        top.orientation = LinearLayout.HORIZONTAL
-        top.gravity = Gravity.CENTER_VERTICAL
-        top.setPadding(dp(10), dp(8), dp(10), 0)
-        top.addView(circle("\u2039") { finish() }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        // our car: sits in the middle while following, like Waze
+        val pb = android.widget.ImageView(this)
+        pb.setImageBitmap(puckBitmap())
+        puck = pb
+        root.addView(puck, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER))
+
+        // search bar, Google style: rounded, icon inside
+        val bar = LinearLayout(this)
+        bar.orientation = LinearLayout.HORIZONTAL
+        bar.gravity = Gravity.CENTER_VERTICAL
+        bar.background = roundBg(glass(), 26)
+        bar.elevation = dp(8).toFloat()
+        bar.setPadding(dp(4), 0, dp(8), 0)
+        val back = FrameLayout(this)
+        back.addView(IconView(this, "back", pal.text), FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
+        back.setOnClickListener { finish() }
+        bar.addView(back, LinearLayout.LayoutParams(dp(48), dp(48)))
         search = EditText(this)
-        search.hint = "Where to?"
+        search.hint = "Search here"
         search.setHintTextColor(pal.sub)
         search.setTextColor(pal.text)
         search.textSize = 18f
         search.setSingleLine(true)
+        search.background = null
         search.inputType = InputType.TYPE_CLASS_TEXT
         search.imeOptions = EditorInfo.IME_ACTION_SEARCH
-        search.setPadding(dp(16), 0, dp(16), 0)
-        search.background = roundBg(if (pal.dark) 0xE6141A22.toInt() else 0xE6FFFFFF.toInt(), 24)
         search.setOnEditorActionListener { _, id, ev ->
             if (id == EditorInfo.IME_ACTION_SEARCH || (ev != null && ev.keyCode == KeyEvent.KEYCODE_ENTER)) { doSearch(); true } else false
         }
-        top.addView(search, LinearLayout.LayoutParams(0, dp(46), 1f).also { it.leftMargin = dp(8) })
-        top.addView(circle("\u2315") { doSearch() }, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.leftMargin = dp(8) })
-        root.addView(top, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(56)))
+        bar.addView(search, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        val go = FrameLayout(this)
+        go.addView(IconView(this, "search", pal.accent), FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER))
+        go.setOnClickListener { doSearch() }
+        bar.addView(go, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val blp = FrameLayout.LayoutParams(dp(520), dp(52), Gravity.TOP or Gravity.START)
+        blp.setMargins(dp(12), dp(10), 0, 0)
+        root.addView(bar, blp)
 
+        // results dropdown
         resultsScroll = ScrollView(this)
         results = LinearLayout(this)
         results.orientation = LinearLayout.VERTICAL
         resultsScroll.addView(results)
         resultsScroll.visibility = View.GONE
-        resultsScroll.background = roundBg(if (pal.dark) 0xF0141A22.toInt() else 0xF0FFFFFF.toInt(), 14)
-        val rlp = FrameLayout.LayoutParams(dp(520), dp(250))
-        rlp.setMargins(dp(64), dp(60), 0, 0)
+        resultsScroll.background = roundBg(glass(), 16)
+        resultsScroll.elevation = dp(8).toFloat()
+        val rlp = FrameLayout.LayoutParams(dp(520), dp(230), Gravity.TOP or Gravity.START)
+        rlp.setMargins(dp(12), dp(68), 0, 0)
         root.addView(resultsScroll, rlp)
 
-        // turn banner
-        banner = label("", 22f, pal.text, true)
-        banner.setPadding(dp(18), dp(10), dp(18), dp(10))
-        banner.background = roundBg(pal.accent and 0x00FFFFFF or 0xEE000000.toInt(), 16)
-        banner.setTextColor(if (pal.dark) 0xFF0B0F14.toInt() else 0xFFFFFFFF.toInt())
-        banner.visibility = View.GONE
-        val blp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-        blp.topMargin = dp(66)
-        root.addView(banner, blp)
+        // turn card, top right
+        turnCard = LinearLayout(this)
+        turnCard.orientation = LinearLayout.HORIZONTAL
+        turnCard.gravity = Gravity.CENTER_VERTICAL
+        turnCard.background = roundBg(pal.accent and 0x00FFFFFF or 0xF0000000.toInt(), 18)
+        turnCard.elevation = dp(8).toFloat()
+        turnCard.setPadding(dp(12), dp(8), dp(18), dp(8))
+        turnCard.visibility = View.GONE
+        val onAccent = if (pal.dark) 0xFF0B0F14.toInt() else 0xFFFFFFFF.toInt()
+        turnIcon = ManeuverView(this)
+        turnIcon.color = onAccent
+        turnCard.addView(turnIcon, LinearLayout.LayoutParams(dp(64), dp(64)))
+        val tcol = LinearLayout(this)
+        tcol.orientation = LinearLayout.VERTICAL
+        turnDist = label("", 30f, onAccent, true)
+        turnRoad = label("", 15f, onAccent)
+        turnRoad.maxLines = 2
+        tcol.addView(turnDist)
+        tcol.addView(turnRoad)
+        turnCard.addView(tcol, LinearLayout.LayoutParams(dp(250), LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(10) })
+        root.addView(turnCard, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).also { it.setMargins(0, dp(10), dp(12), 0) })
 
-        // bottom info + buttons
-        info = label("", 16f, pal.text, true)
-        info.setPadding(dp(16), dp(8), dp(16), dp(8))
-        info.background = roundBg(if (pal.dark) 0xE6141A22.toInt() else 0xE6FFFFFF.toInt(), 16)
-        info.visibility = View.GONE
-        val ilp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START)
-        ilp.setMargins(dp(12), 0, 0, dp(12))
-        root.addView(info, ilp)
-        val side = LinearLayout(this)
-        side.orientation = LinearLayout.VERTICAL
-        side.addView(circle("+") { map.controller.zoomIn() }, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.bottomMargin = dp(8) })
-        side.addView(circle("\u2212") { map.controller.zoomOut() }, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.bottomMargin = dp(8) })
-        side.addView(circle("\u25CE") { follow = true; recenter() }, LinearLayout.LayoutParams(dp(46), dp(46)).also { it.bottomMargin = dp(8) })
-        side.addView(circle("\u2715") { clearRoute() }, LinearLayout.LayoutParams(dp(46), dp(46)))
-        val slp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
-        slp.setMargins(0, 0, dp(12), dp(12))
-        root.addView(side, slp)
+        // speed bubble, bottom left (Waze)
+        speedTv = label("0", 26f, pal.text, true)
+        speedTv.gravity = Gravity.CENTER
+        speedTv.background = roundBg(glass(), 34)
+        speedTv.elevation = dp(6).toFloat()
+        root.addView(speedTv, FrameLayout.LayoutParams(dp(68), dp(68), Gravity.BOTTOM or Gravity.START).also { it.setMargins(dp(12), 0, 0, dp(72)) })
+
+        // ETA bar, bottom (Google Maps)
+        etaCard = LinearLayout(this)
+        etaCard.orientation = LinearLayout.HORIZONTAL
+        etaCard.gravity = Gravity.CENTER_VERTICAL
+        etaCard.background = roundBg(glass(), 26)
+        etaCard.elevation = dp(8).toFloat()
+        etaCard.setPadding(dp(20), 0, dp(8), 0)
+        etaCard.visibility = View.GONE
+        etaTv = label("", 18f, pal.text, true)
+        etaCard.addView(etaTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val exit = label("Exit", 16f, 0xFFFFFFFF.toInt(), true)
+        exit.gravity = Gravity.CENTER
+        exit.background = roundBg(0xFFD93A3A.toInt(), 20)
+        exit.setOnClickListener { clearRoute() }
+        exit.pressScale()
+        etaCard.addView(exit, LinearLayout.LayoutParams(dp(80), dp(40)))
+        root.addView(etaCard, FrameLayout.LayoutParams(dp(520), dp(54), Gravity.BOTTOM or Gravity.START).also { it.setMargins(dp(94), 0, 0, dp(12)) })
+
+        // right-hand buttons
+        zoomCol = LinearLayout(this)
+        zoomCol.orientation = LinearLayout.VERTICAL
+        zoomCol.addView(roundButton("plus", 48) { follow = false; showPuck(false); map.controller.zoomIn() }, LinearLayout.LayoutParams(dp(48), dp(48)).also { it.bottomMargin = dp(8) })
+        zoomCol.addView(roundButton("minus", 48) { follow = false; showPuck(false); map.controller.zoomOut() }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        root.addView(zoomCol, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL or Gravity.END).also { it.setMargins(0, dp(40), dp(12), 0) })
+        root.addView(roundButton("target", 52) { follow = true; showPuck(true); recenter() },
+            FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM or Gravity.END).also { it.setMargins(0, 0, dp(12), dp(12)) })
         return root
+    }
+
+    private fun showPuck(on: Boolean) {
+        puck.visibility = if (on) View.VISIBLE else View.GONE
+        val d = dot
+        if (!on && Trip.hasFix) {
+            val m = d ?: Marker(map).also { it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER); it.icon = android.graphics.drawable.BitmapDrawable(resources, puckBitmap()); dot = it; map.overlays.add(it) }
+            m.position = GeoPoint(Trip.lat, Trip.lon)
+            map.invalidate()
+        } else if (on && d != null) { map.overlays.remove(d); dot = null; map.invalidate() }
     }
 
     private fun recenter() {
@@ -173,18 +354,16 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
         if (q.isEmpty()) return
         toast("Searching\u2026")
         Thread {
-            var url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&q=" + URLEncoder.encode(q, "UTF-8")
-            if (Trip.hasFix) {
-                // prefer results near the car
-                url += "&viewbox=${Trip.lon - 0.6},${Trip.lat + 0.6},${Trip.lon + 0.6},${Trip.lat - 0.6}"
-            }
+            var url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&q=" + URLEncoder.encode(q, "UTF-8")
+            if (Trip.hasFix) url += "&viewbox=${Trip.lon - 0.6},${Trip.lat + 0.6},${Trip.lon + 0.6},${Trip.lat - 0.6}"
             val body = http(url)
             val list = ArrayList<Place>()
             try {
                 val arr = JSONArray(body ?: "[]")
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    list.add(Place(o.optString("display_name"), o.getDouble("lat"), o.getDouble("lon")))
+                    val full = o.optString("display_name")
+                    list.add(Place(full.substringBefore(","), full.substringAfter(",", "").trim(), o.getDouble("lat"), o.getDouble("lon")))
                 }
             } catch (e: Exception) { /* no results */ }
             ui.post {
@@ -192,11 +371,18 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
                 if (body == null) { toast("No internet, or the search service is busy"); return@post }
                 if (list.isEmpty()) { toast("Nothing found"); return@post }
                 for (p in list) {
-                    val t = label(p.name, 15f, pal.text)
-                    t.setPadding(dp(14), dp(10), dp(14), dp(10))
-                    t.maxLines = 2
-                    t.setOnClickListener { resultsScroll.visibility = View.GONE; route(p) }
-                    results.addView(t)
+                    val row = LinearLayout(this)
+                    row.orientation = LinearLayout.VERTICAL
+                    row.setPadding(dp(18), dp(9), dp(18), dp(9))
+                    row.addView(label(p.name, 17f, pal.text, true).also { it.maxLines = 1 })
+                    row.addView(label(p.sub, 12f, pal.sub).also { it.maxLines = 1 })
+                    row.setOnClickListener {
+                        resultsScroll.visibility = View.GONE
+                        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+                        imm.hideSoftInputFromWindow(search.windowToken, 0)
+                        route(p)
+                    }
+                    results.addView(row)
                 }
                 resultsScroll.visibility = View.VISIBLE
             }
@@ -223,7 +409,10 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
                         val s = ss.getJSONObject(i)
                         val m = s.getJSONObject("maneuver")
                         val loc = m.getJSONArray("location")
-                        st.add(Step(describe(m.optString("type"), m.optString("modifier"), s.optString("name")), s.optDouble("distance"), loc.getDouble(1), loc.getDouble(0)))
+                        val type = m.optString("type")
+                        val mod = m.optString("modifier")
+                        val road = s.optString("name")
+                        st.add(Step(describe(type, mod, road), road, iconFor(type, mod), loc.getDouble(1), loc.getDouble(0)))
                     }
                 }
                 val dist = route.optDouble("distance")
@@ -233,6 +422,15 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
                 ui.post { toast("Could not find a route") }
             }
         }.start()
+    }
+
+    private fun iconFor(type: String, mod: String): String = when {
+        type == "arrive" -> "arrive"
+        type == "roundabout" || type == "rotary" -> "round"
+        mod == "uturn" -> "uturn"
+        mod.contains("left") -> mod.replace(" ", "_")
+        mod.contains("right") -> mod.replace(" ", "_")
+        else -> "straight"
     }
 
     private fun describe(type: String, mod: String, road: String): String {
@@ -246,8 +444,7 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
             "fork" -> (if (mod.contains("left")) "Keep left" else "Keep right") + on
             "end of road" -> "At the end of the road turn $mod$on"
             else -> when (mod) {
-                "left", "right" -> "Turn $mod$on"
-                "slight left", "slight right", "sharp left", "sharp right" -> "Turn $mod$on"
+                "left", "right", "slight left", "slight right", "sharp left", "sharp right" -> "Turn $mod$on"
                 "uturn" -> "Make a U-turn"
                 "straight" -> "Continue straight$on"
                 else -> "Continue$on"
@@ -263,33 +460,43 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
         spoken = -1
         totalDist = dist
         totalDur = dur
-        val pl = Polyline(map)
-        pl.setPoints(pts)
-        pl.outlinePaint.color = pal.accent
-        pl.outlinePaint.strokeWidth = 14f
-        map.overlays.add(pl)
-        routeOverlay = pl
+        val c = Polyline(map)
+        c.setPoints(pts)
+        c.outlinePaint.color = if (pal.dark) 0xFF0B0F14.toInt() else 0xFFFFFFFF.toInt()
+        c.outlinePaint.strokeWidth = 26f
+        val r = Polyline(map)
+        r.setPoints(pts)
+        r.outlinePaint.color = pal.accent
+        r.outlinePaint.strokeWidth = 16f
+        map.overlays.add(c)
+        map.overlays.add(r)
+        casing = c
+        routeLine = r
         val m = Marker(map)
         m.position = GeoPoint(dest!!.lat, dest!!.lon)
         m.title = dest!!.name
         map.overlays.add(m)
         destMarker = m
+        dot?.let { map.overlays.remove(it); dot = null }
         map.invalidate()
         follow = true
-        info.visibility = View.VISIBLE
+        showPuck(true)
+        zoomCol.visibility = View.GONE
+        etaCard.visibility = View.VISIBLE
         recenter()
         updateGuidance()
     }
 
     private fun clearRoute(keepDest: Boolean = true) {
-        routeOverlay?.let { map.overlays.remove(it) }
+        casing?.let { map.overlays.remove(it) }
+        routeLine?.let { map.overlays.remove(it) }
         destMarker?.let { map.overlays.remove(it) }
-        routeOverlay = null
-        destMarker = null
+        casing = null; routeLine = null; destMarker = null
         steps = emptyList()
         line = emptyList()
-        banner.visibility = View.GONE
-        info.visibility = View.GONE
+        turnCard.visibility = View.GONE
+        etaCard.visibility = View.GONE
+        zoomCol.visibility = View.VISIBLE
         if (!keepDest) return
         dest = null
         map.invalidate()
@@ -305,42 +512,47 @@ class NavActivity : BaseActivity(), TextToSpeech.OnInitListener {
 
     private fun updateGuidance() {
         if (steps.isEmpty() || !Trip.hasFix) return
-        // advance to the next manoeuvre once we are close to the current one
         while (stepIdx < steps.size - 1 && meters(Trip.lat, Trip.lon, steps[stepIdx].lat, steps[stepIdx].lon) < 25.0) stepIdx++
-        val s = steps[minOf(stepIdx + 0, steps.size - 1)]
-        val next = if (stepIdx + 1 < steps.size) steps[stepIdx + 1] else s
-        val d = meters(Trip.lat, Trip.lon, next.lat, next.lon)
-        val target = if (stepIdx + 1 < steps.size) next else s
-        banner.text = "${fmtDist(d)}   ${target.text}"
-        banner.visibility = View.VISIBLE
-        // off the route? ask for a new one
+        val target = if (stepIdx + 1 < steps.size) steps[stepIdx + 1] else steps[stepIdx]
+        val d = meters(Trip.lat, Trip.lon, target.lat, target.lon)
+        turnIcon.set(target.icon)
+        turnDist.text = fmtDist(d)
+        turnRoad.text = if (target.icon == "arrive") "You have arrived" else if (target.road.isNotBlank()) target.road else target.text
+        turnCard.visibility = View.VISIBLE
         var best = Double.MAX_VALUE
-        var i = 0
-        while (i < line.size) { best = minOf(best, meters(Trip.lat, Trip.lon, line[i].latitude, line[i].longitude)); i += 3 }
+        var nearest = 0
+        for (k in line.indices step 2) {
+            val dd = meters(Trip.lat, Trip.lon, line[k].latitude, line[k].longitude)
+            if (dd < best) { best = dd; nearest = k }
+        }
         val now = System.currentTimeMillis()
         if (best > 80.0 && now - lastReroute > 15000L && dest != null) { lastReroute = now; toast("Rerouting\u2026"); route(dest!!) }
-        // remaining distance along the way (rough): straight lines through the remaining points
         var rem = 0.0
-        var nearest = 0
-        var bd = Double.MAX_VALUE
-        for (k in line.indices) { val dd = meters(Trip.lat, Trip.lon, line[k].latitude, line[k].longitude); if (dd < bd) { bd = dd; nearest = k } }
         for (k in nearest until line.size - 1) rem += meters(line[k].latitude, line[k].longitude, line[k + 1].latitude, line[k + 1].longitude)
         val frac = if (totalDist > 0) (rem / totalDist).coerceIn(0.0, 1.0) else 0.0
-        val mins = (totalDur * frac / 60.0).toInt()
-        info.text = "${fmtDist(rem)}  \u2022  ${mins / 60}:${"%02d".format(mins % 60)} h  \u2022  ${dest?.name?.substringBefore(",") ?: ""}"
-        // speak once per step when about 150 m away, and on arrival
-        val speakIdx = if (stepIdx + 1 < steps.size) stepIdx + 1 else stepIdx
-        if (spoken != speakIdx && (d < 150.0 || speakIdx == stepIdx)) {
-            spoken = speakIdx
+        val secs = totalDur * frac
+        val mins = (secs / 60.0).toInt()
+        val arrive = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now + (secs * 1000).toLong()))
+        etaTv.text = "${if (mins >= 60) "${mins / 60} h ${mins % 60} min" else "$mins min"}  \u2022  ${fmtDist(rem)}  \u2022  $arrive"
+        if (spoken != stepIdx && d < 200.0) {
+            spoken = stepIdx
             if (ttsReady && Prefs.get(this).getString("nav_voice", "on") != "off") tts?.speak("In ${fmtDist(d)}, ${target.text}", TextToSpeech.QUEUE_FLUSH, null, "nav")
         }
     }
 
     private val loop = object : Runnable {
         override fun run() {
+            val kmh = Trip.shownKmh()
+            speedTv.text = kmh.toInt().toString()
             if (follow && Trip.hasFix) {
                 map.controller.setCenter(GeoPoint(Trip.lat, Trip.lon))
                 map.mapOrientation = if (Trip.speedKmh > 4f) -Trip.bearing else map.mapOrientation
+                val now = System.currentTimeMillis()
+                if (now - lastZoomAt > 4000L) {   // zoom out a little as you go faster, like Waze
+                    lastZoomAt = now
+                    val z = when { kmh < 20f -> 18.0; kmh < 50f -> 17.2; kmh < 80f -> 16.4; else -> 15.6 }
+                    if (kotlin.math.abs(map.zoomLevelDouble - z) > 0.3) map.controller.setZoom(z)
+                }
             }
             updateGuidance()
             ui.postDelayed(this, 1000)

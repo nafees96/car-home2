@@ -41,6 +41,10 @@ class MediaActivity : BaseActivity() {
     private lateinit var muteIcon: IconView
     private lateinit var vol: SeekBar
     private var dragging = false
+    private var showLyrics = false
+    private lateinit var lyr: LinearLayout
+    private lateinit var lyrLines: List<TextView>
+    private lateinit var mid: LinearLayout
     private var volDragging = false
     private var trackLen = 0L
     private var lastArt: Bitmap? = null
@@ -55,7 +59,7 @@ class MediaActivity : BaseActivity() {
         if (!filled) d.setStroke(dp(1), if (pal.dark) 0x30FFFFFF else 0x20000000)
         f.background = d
         val ic = IconView(this, kind, if (filled) (if (pal.dark) 0xFF0B0F14.toInt() else 0xFFFFFFFF.toInt()) else pal.text)
-        f.addView(ic, FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp)))
+        f.addView(ic, FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp), Gravity.CENTER))
         f.isClickable = true
         f.setOnClickListener { onClick() }
         f.pressScale()
@@ -106,14 +110,14 @@ class MediaActivity : BaseActivity() {
         val top = LinearLayout(this)
         top.orientation = LinearLayout.HORIZONTAL
         top.gravity = Gravity.CENTER_VERTICAL
-        top.addView(circle("back", 30, false) { finish() }.first, LinearLayout.LayoutParams(dp(42), dp(42)))
+        top.addView(circle("back", 40, false) { finish() }.first, LinearLayout.LayoutParams(dp(42), dp(42)))
         source = label("", 13f, pal.sub, true)
         source.setPadding(dp(12), 0, 0, 0)
         top.addView(source, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         top.addView(makeBattery(15f))
         col.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)))
 
-        val mid = LinearLayout(this)
+        mid = LinearLayout(this)
         mid.orientation = LinearLayout.VERTICAL
         mid.gravity = Gravity.CENTER_VERTICAL
         title = label("Nothing playing", 30f, pal.text, true)
@@ -126,6 +130,21 @@ class MediaActivity : BaseActivity() {
         mid.addView(title)
         mid.addView(artist)
         mid.addView(hint)
+        lyr = LinearLayout(this)
+        lyr.orientation = LinearLayout.VERTICAL
+        lyr.gravity = Gravity.CENTER_VERTICAL
+        val sizes = floatArrayOf(14f, 16f, 26f, 16f, 14f)
+        val tl = ArrayList<TextView>()
+        for (k in sizes.indices) {
+            val t = label("", sizes[k], if (k == 2) pal.accent else pal.sub, k == 2)
+            t.maxLines = 2
+            t.ellipsize = android.text.TextUtils.TruncateAt.END
+            tl.add(t)
+            lyr.addView(t)
+        }
+        lyrLines = tl
+        lyr.visibility = View.GONE
+        mid.addView(lyr)
         col.addView(mid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         // progress
@@ -156,10 +175,10 @@ class MediaActivity : BaseActivity() {
         val tr = LinearLayout(this)
         tr.orientation = LinearLayout.HORIZONTAL
         tr.gravity = Gravity.CENTER
-        val prev = circle("prev", 30, false) { mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
-        val play = circle("play", 38, true) { mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
+        val prev = circle("prev", 52, false) { mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+        val play = circle("play", 70, true) { mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
         playIcon = play.second
-        val next = circle("next", 30, false) { mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }
+        val next = circle("next", 52, false) { mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }
         tr.addView(prev.first, LinearLayout.LayoutParams(dp(56), dp(56)).also { it.setMargins(dp(14), 0, dp(14), 0) })
         tr.addView(play.first, LinearLayout.LayoutParams(dp(74), dp(74)).also { it.setMargins(dp(14), 0, dp(14), 0) })
         tr.addView(next.first, LinearLayout.LayoutParams(dp(56), dp(56)).also { it.setMargins(dp(14), 0, dp(14), 0) })
@@ -169,7 +188,7 @@ class MediaActivity : BaseActivity() {
         val bot = LinearLayout(this)
         bot.orientation = LinearLayout.HORIZONTAL
         bot.gravity = Gravity.CENTER_VERTICAL
-        val mute = circle("vol", 26, false) { toggleMute() }
+        val mute = circle("vol", 36, false) { toggleMute() }
         muteIcon = mute.second
         bot.addView(mute.first, LinearLayout.LayoutParams(dp(38), dp(38)))
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -187,6 +206,14 @@ class MediaActivity : BaseActivity() {
             override fun onStopTrackingTouch(sb: SeekBar?) { volDragging = false }
         })
         bot.addView(vol, LinearLayout.LayoutParams(0, dp(38), 1f))
+        val lyChip = chip("Lyrics") {
+            showLyrics = !showLyrics
+            title.visibility = if (showLyrics) View.GONE else View.VISIBLE
+            artist.visibility = if (showLyrics) View.GONE else View.VISIBLE
+            hint.visibility = if (showLyrics) View.GONE else View.VISIBLE
+            lyr.visibility = if (showLyrics) View.VISIBLE else View.GONE
+        }
+        bot.addView(lyChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
         bot.addView(chip("Open player") { openMusicApp() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
         bot.addView(chip("Output") { safeStart(Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "Open Bluetooth settings yourself") },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
@@ -194,6 +221,33 @@ class MediaActivity : BaseActivity() {
 
         root.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         return root
+    }
+
+    private fun updateLyrics(c: Context) {
+        val t = NowPlaying.title(c) ?: return
+        Lyrics.request(t, NowPlaying.artist(c) ?: "", NowPlaying.duration(c))
+        val ls = lyrLines
+        for (x in ls) x.text = ""
+        when (Lyrics.state) {
+            0 -> ls[2].text = "Looking for lyrics\u2026"
+            2 -> ls[2].text = "No lyrics found for this song"
+            else -> {
+                val l = Lyrics.lines
+                if (l.isNotEmpty()) {
+                    val cur = Lyrics.current(NowPlaying.position(c))
+                    for (k in 0 until 5) {
+                        val i = cur - 2 + k
+                        ls[k].text = if (i in l.indices) l[i].s else ""
+                    }
+                    if (cur < 0) ls[2].text = "\u266A"
+                } else {
+                    ls[2].text = "Lyrics found but not timed. Showing the first lines:"
+                    val p = (Lyrics.plain ?: "").lines().filter { it.isNotBlank() }
+                    ls[3].text = p.getOrElse(0) { "" }
+                    ls[4].text = p.getOrElse(1) { "" }
+                }
+            }
+        }
     }
 
     private fun toggleMute() {
@@ -228,7 +282,8 @@ class MediaActivity : BaseActivity() {
             if (NowPlaying.active(c)) {
                 title.text = NowPlaying.title(c) ?: "Playing"
                 artist.text = NowPlaying.artist(c) ?: ""
-                source.text = if (NowPlaying.remote(c)) "PLAYING FROM YOUR S25" else "NOW PLAYING"
+                source.text = if (showLyrics) ((NowPlaying.title(c) ?: "") + "  \u2022  " + (NowPlaying.artist(c) ?: "")) else if (NowPlaying.remote(c)) "PLAYING FROM YOUR S25" else "NOW PLAYING"
+                if (showLyrics) updateLyrics(c)
                 hint.text = ""
                 playIcon.set(if (NowPlaying.playing(c)) "pause" else "play")
                 trackLen = NowPlaying.duration(c)

@@ -335,8 +335,10 @@ object Widgets {
         val raw = Prefs.get(c).getString("layout", DEFAULT_LAYOUT) ?: DEFAULT_LAYOUT
         val out = ArrayList<Item>()
         for (part in raw.split(",")) {
-            val bits = part.split(":")
-            if (bits.size != 2 || def(bits[0]) == null) continue
+            val cut = part.lastIndexOf(":")
+            if (cut < 1) continue
+            val bits = listOf(part.substring(0, cut), part.substring(cut + 1))
+            if (!AW.isAw(bits[0]) && def(bits[0]) == null) continue
             val wh = bits[1].split("x")
             val w = wh.getOrNull(0)?.toIntOrNull() ?: continue
             val h = wh.getOrNull(1)?.toIntOrNull() ?: continue
@@ -405,6 +407,7 @@ object Widgets {
     }
 
     fun build(a: BaseActivity, pal: Palette, id: String): WView {
+        if (AW.isAw(id)) return AW.view(a, id)
         val imp = imperial(a)
         return when (id) {
             "speed" -> {
@@ -701,7 +704,7 @@ class WidgetEditActivity : BaseActivity() {
     private fun render() {
         list.removeAllViews()
         for ((i, item) in items.withIndex()) {
-            val d = Widgets.def(item.id) ?: continue
+            val d = Widgets.def(item.id) ?: if (AW.isAw(item.id)) WDef(item.id, AW.nameOf(this, item.id), listOf(Pair(1, 1), Pair(2, 1), Pair(2, 2), Pair(4, 1), Pair(4, 2))) else continue
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
@@ -717,7 +720,7 @@ class WidgetEditActivity : BaseActivity() {
             }, LinearLayout.LayoutParams(dp(84), dp(40)))
             row.addView(btn("\u25B2") { if (i > 0) { items.add(i - 1, items.removeAt(i)); Widgets.save(this, items); render() } }, LinearLayout.LayoutParams(dp(48), dp(40)))
             row.addView(btn("\u25BC") { if (i < items.size - 1) { items.add(i + 1, items.removeAt(i)); Widgets.save(this, items); render() } }, LinearLayout.LayoutParams(dp(48), dp(40)))
-            row.addView(btn("\u2715") { items.removeAt(i); Widgets.save(this, items); render() }, LinearLayout.LayoutParams(dp(48), dp(40)))
+            row.addView(btn("\u2715") { AW.delete(this, items[i].id); items.removeAt(i); Widgets.save(this, items); render() }, LinearLayout.LayoutParams(dp(48), dp(40)))
             val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             lp.setMargins(0, dp(3), 0, dp(3))
             list.addView(row, lp)
@@ -725,11 +728,24 @@ class WidgetEditActivity : BaseActivity() {
         list.addView(label("Widgets fill each page left to right, top to bottom (4 columns, 2 rows). Swipe the home screen for more pages.", 12f, pal.sub))
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (!AW.result(this, requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
+    }
+
     private fun addDialog() {
-        val names = Widgets.defs.map { it.name }.toTypedArray()
+        val names = (Widgets.defs.map { it.name } + "Phone app widgets\u2026").toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Add a widget")
             .setItems(names) { _, which ->
+                if (which == Widgets.defs.size) {
+                    AW.pick(this) { id, info ->
+                        val s = AW.cells(this, info)
+                        items.add(Widgets.Item("aw:$id", s.first, s.second))
+                        Widgets.save(this, items)
+                        render()
+                    }
+                    return@setItems
+                }
                 val d = Widgets.defs[which]
                 items.add(Widgets.Item(d.id, d.sizes[0].first, d.sizes[0].second))
                 Widgets.save(this, items)

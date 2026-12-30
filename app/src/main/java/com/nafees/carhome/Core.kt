@@ -689,7 +689,7 @@ abstract class BaseActivity : Activity() {
         cfg.osmdroidBasePath = File(cacheDir, "osm")
         cfg.osmdroidTileCache = File(cacheDir, "osm/tiles")
         val m = org.osmdroid.views.MapView(this)
-        m.setTileSource(org.osmdroid.tileprovider.tilesource.TileSourceFactory.MAPNIK)
+        MapStyle.apply(m, pal.dark)
         m.setMultiTouchControls(false)
         m.zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
         m.controller.setZoom(16.5)
@@ -729,7 +729,6 @@ abstract class BaseActivity : Activity() {
             val m = ensureMap()
             m.visibility = View.VISIBLE
             wallView.setImageDrawable(GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(pal.accent and 0x00FFFFFF or 0x66000000, pal.bg)))
-            m.overlayManager.tilesOverlay.setColorFilter(if (pal.dark) org.osmdroid.views.overlay.TilesOverlay.INVERT_COLORS else null)
             if (Trip.hasFix) {
                 m.controller.setCenter(org.osmdroid.util.GeoPoint(Trip.lat, Trip.lon))
                 m.mapOrientation = if (Trip.speedKmh > 4f) -Trip.bearing else m.mapOrientation

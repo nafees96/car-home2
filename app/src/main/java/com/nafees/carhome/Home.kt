@@ -84,8 +84,19 @@ class HomeActivity : BaseActivity() {
     }
 
     private fun addDialog() {
-        val names = Widgets.defs.map { it.name }.toTypedArray()
+        val names = (Widgets.defs.map { it.name } + "Phone app widgets\u2026").toTypedArray()
         android.app.AlertDialog.Builder(this).setTitle("Add a widget").setItems(names) { _, which ->
+            if (which == Widgets.defs.size) {
+                AW.pick(this) { id, info ->
+                    val s = AW.cells(this, info)
+                    val l = Widgets.load(this)
+                    l.add(Widgets.Item("aw:$id", s.first, s.second))
+                    Widgets.save(this, l)
+                    rebuild()
+                    pager.post { pager.smoothScrollTo(pager.getChildAt(0).width, 0) }
+                }
+                return@setItems
+            }
             val d = Widgets.defs[which]
             val items = Widgets.load(this)
             items.add(Widgets.Item(d.id, d.sizes[0].first, d.sizes[0].second))
@@ -132,7 +143,7 @@ class HomeActivity : BaseActivity() {
         col.addView(row(
             editBtnView("\u25C0") { change { l -> if (index > 0) l.add(index - 1, l.removeAt(index)) } },
             editBtnView("\u25B6") { change { l -> if (index < l.size - 1) l.add(index + 1, l.removeAt(index)) } },
-            editBtnView("\u2715") { change { l -> l.removeAt(index) } }
+            editBtnView("\u2715") { change { l -> AW.delete(this, l[index].id); l.removeAt(index) } }
         ))
         col.addView(row(
             editBtnView("W\u2212") { change { l -> l[index].w = (l[index].w - 1).coerceAtLeast(1) } },
@@ -182,7 +193,7 @@ class HomeActivity : BaseActivity() {
                     val wrap = FrameLayout(this)
                     wrap.addView(wv.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                     val idx = items.indexOf(item)
-                    wrap.addView(overlay(idx, item, Widgets.def(item.id)?.name ?: item.id), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                    wrap.addView(overlay(idx, item, Widgets.def(item.id)?.name ?: (if (AW.isAw(item.id)) AW.nameOf(this, item.id) else item.id)), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                     cell = wrap
                 } else cell = wv.view
                 val lp = GridLayout.LayoutParams(
@@ -246,8 +257,18 @@ class HomeActivity : BaseActivity() {
         ui.postDelayed({ if (isInstalled("gb.xxy.hr")) launchPackage("gb.xxy.hr") }, 1500)
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!AW.result(this, requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onPause() {
+        AW.stop(this)
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        AW.start(this)
         rebuild()
         ui.post(refresh)
         OverlayService.sync(this)
@@ -271,6 +292,7 @@ class MenuActivity : BaseActivity() {
         val entries = listOf(
             Entry("\uD83E\uDDED", "Dashboard", "speed & trip") { open(DashboardActivity::class.java) },
             Entry("\uD83C\uDFB5", "Music", "art & control") { open(MediaActivity::class.java) },
+            Entry("\uD83C\uDFAC", "Video", "phone videos, YouTube") { open(VideoActivity::class.java) },
             Entry("\uD83D\uDCDE", "Phone", "calls & contacts") { open(PhoneActivity::class.java) },
             Entry("\u26C5", "Weather", "forecast") { open(WeatherActivity::class.java) },
             Entry("\uD83E\uDDED", "Map & search", "own map, voice guidance") { open(NavActivity::class.java) },

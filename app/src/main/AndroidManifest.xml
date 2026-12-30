@@ -14,6 +14,10 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.BIND_APPWIDGET" tools:ignore="ProtectedPermissions" />
+
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -56,6 +60,7 @@
         <activity android:name=".SleepActivity" android:exported="false" android:screenOrientation="landscape" android:excludeFromRecents="true" android:theme="@style/AppTheme" />
         <activity android:name=".CustomizeActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".NavActivity" android:exported="false" android:screenOrientation="landscape" android:windowSoftInputMode="adjustNothing" />
+        <activity android:name=".VideoActivity" android:exported="false" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".S25Activity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".ThemesActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".MenuActivity" android:exported="false" android:screenOrientation="landscape" />

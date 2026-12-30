@@ -98,6 +98,16 @@ class IconView(ctx: Context, var kind: String, var color: Int) : View(ctx) {
                 c.drawCircle(cx - s * 0.08f, cy - s * 0.08f, s * 0.3f, p)
                 c.drawLine(cx + s * 0.14f, cy + s * 0.14f, r, b, p)
             }
+            "plus" -> {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = sw * 1.2f
+                c.drawLine(l, cy, r, cy, p); c.drawLine(cx, t, cx, b, p)
+            }
+            "minus" -> {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = sw * 1.2f
+                c.drawLine(l, cy, r, cy, p)
+            }
             "target" -> {
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = sw
