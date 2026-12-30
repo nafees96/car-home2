@@ -312,7 +312,7 @@ object Widgets {
         WDef("trip", "Trip", listOf(Pair(2, 1), Pair(1, 1), Pair(2, 2))),
         WDef("engine", "Engine summary", listOf(Pair(2, 1), Pair(2, 2))),
         WDef("apps", "Pinned apps", listOf(Pair(4, 1), Pair(2, 1))),
-        WDef("aa", "Android Auto & CarPlay", listOf(Pair(1, 1), Pair(2, 1))),
+        WDef("aa", "Android Auto", listOf(Pair(1, 1), Pair(2, 1))),
         WDef("nav", "Navigate", listOf(Pair(1, 1), Pair(2, 1))),
         WDef("obd", "Car data", listOf(Pair(1, 1), Pair(2, 1))),
         WDef("compass", "Compass & altitude", g),
@@ -649,7 +649,7 @@ object Widgets {
                 card.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 WView(card) {}
             }
-            "aa" -> shortcut(a, pal, "\uD83D\uDCF1", "Android Auto", "& Apple CarPlay") { a.projection() }
+            "aa" -> shortcut(a, pal, "\uD83D\uDCF1", "Android Auto", "Headunit Reloaded") { a.projection() }
             "nav" -> shortcut(a, pal, "\uD83D\uDDFA\uFE0F", "Navigate", "Waze / Maps") { a.navigate() }
             "obd" -> shortcut(a, pal, "\uD83D\uDD27", "Car data", "OBD2") { a.open(ObdActivity::class.java) }
             else -> WView(card(a, pal)) {}

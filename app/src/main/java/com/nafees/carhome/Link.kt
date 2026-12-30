@@ -173,7 +173,7 @@ class S25Activity : BaseActivity() {
         callRow.addView(btn("Answer", 0xFF2E9E5B.toInt()) { Link.send("answer") }, LinearLayout.LayoutParams(0, dp(56), 1f).also { it.setMargins(0, dp(8), dp(4), 0) })
         callRow.addView(btn("Decline", 0xFFD93A3A.toInt()) { Link.send("reject") }, LinearLayout.LayoutParams(0, dp(56), 1f).also { it.setMargins(dp(4), dp(8), 0, 0) })
         left.addView(callRow)
-        val aa = btn("Android Auto & CarPlay", 0x00000000) { projection() }
+        val aa = btn("Android Auto", 0x00000000) { projection() }
         aa.setTextColor(pal.text)
         aa.background = pressable(pal.card, pal.accent, 14)
         left.addView(aa, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })

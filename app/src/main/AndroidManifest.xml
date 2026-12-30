@@ -61,6 +61,7 @@
         <activity android:name=".CustomizeActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".NavActivity" android:exported="false" android:screenOrientation="landscape" android:windowSoftInputMode="adjustNothing" />
         <activity android:name=".AutoHomeActivity" android:exported="false" android:launchMode="singleTask" android:screenOrientation="landscape" android:windowSoftInputMode="adjustNothing" />
+        <activity android:name=".RadioActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".VideoActivity" android:exported="false" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".S25Activity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".ThemesActivity" android:exported="false" android:screenOrientation="landscape" />

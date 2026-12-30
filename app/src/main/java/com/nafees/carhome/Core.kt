@@ -777,29 +777,9 @@ abstract class BaseActivity : Activity() {
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
 
-    /** Android Auto (Headunit Reloaded) or an Apple CarPlay receiver app, if one is installed. */
+    /** Straight into Headunit Reloaded (Android Auto). */
     fun projection() {
-        val items = arrayOf("Android Auto  (Headunit Reloaded)", "Apple CarPlay")
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Phone projection")
-            .setItems(items) { _, which ->
-                if (which == 0) {
-                    if (!launchPackage("gb.xxy.hr")) toast("Install Headunit Reloaded to use Android Auto")
-                } else {
-                    val pm = packageManager
-                    val q = Intent(Intent.ACTION_MAIN)
-                    q.addCategory(Intent.CATEGORY_LAUNCHER)
-                    val hit = pm.queryIntentActivities(q, 0).firstOrNull {
-                        val l = it.loadLabel(pm).toString().lowercase()
-                        l.contains("carplay") || l.contains("zlink") || l.contains("carlink") || l.contains("carbridge")
-                    }
-                    if (hit != null && launchPackage(hit.activityInfo.packageName)) return@setItems
-                    android.app.AlertDialog.Builder(this)
-                        .setTitle("Apple CarPlay")
-                        .setMessage("Android phones cannot show CarPlay by themselves. It needs a CarPlay receiver app plus a compatible adapter or head unit (for example Zlink or Carlinkit). Install one and it will open from here.")
-                        .setPositiveButton("OK", null).show()
-                }
-            }.show()
+        if (!launchPackage("gb.xxy.hr")) toast("Install Headunit Reloaded to use Android Auto")
     }
 
     fun navigate() {
