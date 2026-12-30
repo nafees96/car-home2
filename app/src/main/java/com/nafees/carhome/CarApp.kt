@@ -60,11 +60,13 @@ class CarApp : Application() {
         f.addAction(Intent.ACTION_POWER_DISCONNECTED)
         f.addAction("android.hardware.usb.action.USB_STATE")
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(rx, f, Context.RECEIVER_EXPORTED) else registerReceiver(rx, f)
+        Link.start(this)
     }
 
     private fun closeApp() {
         Obd.disconnect()
         Gps.stop()
+        stopService(Intent(this, OverlayService::class.java))
         // black screen first: it covers Headunit Reloaded and lets the phone's normal screen timeout put it to sleep
         val i = Intent(this, SleepActivity::class.java)
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)

@@ -319,7 +319,10 @@ object Widgets {
         WDef("eq", "Music equalizer", listOf(Pair(2, 1), Pair(4, 1), Pair(1, 1))),
         WDef("road", "Lane view (moves with speed)", listOf(Pair(2, 2), Pair(2, 1), Pair(1, 2))),
         WDef("aclock", "Analog clock", g),
-        WDef("battery", "Phone battery", g)
+        WDef("battery", "Phone battery", g),
+        WDef("s25", "Your S25 (notifications)", listOf(Pair(2, 1), Pair(2, 2), Pair(1, 1))),
+        WDef("controls", "Volume & brightness", listOf(Pair(2, 1), Pair(4, 1), Pair(2, 2))),
+        WDef("map", "Map & search", listOf(Pair(1, 1), Pair(2, 1)))
     )
 
     const val DEFAULT_LAYOUT = "speed:2x2,clock:2x1,music:2x1,rpm:2x2,trip:2x1,engine:2x1,weather:2x1,aa:1x1,nav:1x1,obd:1x1,apps:4x1"
@@ -439,6 +442,56 @@ object Widgets {
                 card.addView(cv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
                 WView(card) {}
             }
+            "s25" -> {
+                val card = card(a, pal)
+                val tv = a.label("", 15f, pal.text, true)
+                tv.gravity = Gravity.CENTER_VERTICAL
+                card.addView(tv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                card.setOnClickListener { a.open(S25Activity::class.java) }
+                WView(card) {
+                    if (Link.connected) {
+                        val n = Link.noteList().firstOrNull()
+                        tv.text = "S25  \u25CF  " + (if (Link.battery >= 0) "${Link.battery}%" + (if (Link.charging) " \u26A1" else "") else "") +
+                            (if (Link.ringing) "\n\uD83D\uDCDE Incoming call" else if (n != null) "\n" + n.app + ": " + (if (n.title.isNotBlank()) n.title else n.text) else "\nNo new notifications")
+                    } else tv.text = "S25 link\n" + Link.status
+                }
+            }
+            "controls" -> {
+                val card = card(a, pal)
+                val col = LinearLayout(a)
+                col.orientation = LinearLayout.VERTICAL
+                col.gravity = Gravity.CENTER
+                val am = a.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                fun slider(icon: String, max: Int, start: Int, change: (Int) -> Unit): LinearLayout {
+                    val r = LinearLayout(a)
+                    r.orientation = LinearLayout.HORIZONTAL
+                    r.gravity = Gravity.CENTER_VERTICAL
+                    r.addView(a.label(icon, 18f, pal.text), LinearLayout.LayoutParams(a.dp(30), LinearLayout.LayoutParams.WRAP_CONTENT))
+                    val sb = android.widget.SeekBar(a)
+                    sb.max = max
+                    sb.progress = start
+                    sb.progressTintList = android.content.res.ColorStateList.valueOf(pal.accent)
+                    sb.thumbTintList = android.content.res.ColorStateList.valueOf(pal.accent)
+                    sb.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(s: android.widget.SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) change(p) }
+                        override fun onStartTrackingTouch(s: android.widget.SeekBar?) {}
+                        override fun onStopTrackingTouch(s: android.widget.SeekBar?) {}
+                    })
+                    r.addView(sb, LinearLayout.LayoutParams(0, a.dp(36), 1f))
+                    return r
+                }
+                col.addView(slider("\uD83D\uDD0A", am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC), am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)) {
+                    am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, it, 0)
+                })
+                col.addView(slider("\u2600", 100, Prefs.get(a).getInt("bright", 100)) {
+                    val v = it.coerceAtLeast(5)
+                    Prefs.get(a).edit().putInt("bright", v).apply()
+                    a.applyBrightness()
+                })
+                card.addView(col, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                WView(card) {}
+            }
+            "map" -> shortcut(a, pal, "\uD83E\uDDED", "Map", "search & route") { a.open(NavActivity::class.java) }
             "battery" -> gauge(a, pal, "PHONE", "%", 100f) { Battery.percent(a).coerceAtLeast(0).toFloat() }
             "eq" -> {
                 val card = card(a, pal)

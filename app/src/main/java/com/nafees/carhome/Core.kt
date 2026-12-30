@@ -184,6 +184,16 @@ fun Context.safeStart(i: Intent, failMsg: String = "Nothing on this phone can op
 }
 
 fun Context.mediaKey(code: Int) {
+    if (NowPlaying.remote(this)) {
+        when (code) {
+            KeyEvent.KEYCODE_MEDIA_NEXT -> Link.send("next")
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> Link.send("prev")
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> Link.send("pause")
+            KeyEvent.KEYCODE_MEDIA_PLAY -> Link.send("play")
+            else -> Link.send(if (Link.mediaPlaying) "pause" else "play")
+        }
+        return
+    }
     val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
     am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
     am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
@@ -215,18 +225,39 @@ object NowPlaying {
         null
     }
 
-    fun title(c: Context): String? = controller(c)?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-    fun artist(c: Context): String? = controller(c)?.metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-    fun active(c: Context): Boolean {
+    private fun localActive(c: Context): Boolean {
         val s = controller(c)?.playbackState?.state ?: return false
         return s == PlaybackState.STATE_PLAYING || s == PlaybackState.STATE_PAUSED || s == PlaybackState.STATE_BUFFERING
     }
-    fun playing(c: Context): Boolean = controller(c)?.playbackState?.state == PlaybackState.STATE_PLAYING
+
+    /** True when music is on the S25 (through Car Home Link) and nothing is playing on this phone. */
+    fun remote(c: Context): Boolean = !localActive(c) && Link.connected && Link.mediaTitle != null
+
+    fun active(c: Context): Boolean = localActive(c) || remote(c)
+
+    fun title(c: Context): String? = if (remote(c)) Link.mediaTitle else controller(c)?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+    fun artist(c: Context): String? = if (remote(c)) Link.mediaArtist else controller(c)?.metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+    fun playing(c: Context): Boolean = if (remote(c)) Link.mediaPlaying else controller(c)?.playbackState?.state == PlaybackState.STATE_PLAYING
+
+    fun duration(c: Context): Long = if (remote(c)) Link.mediaDur else (controller(c)?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
+
+    fun position(c: Context): Long {
+        if (remote(c)) return Link.position()
+        val st = controller(c)?.playbackState ?: return 0L
+        var pos = st.position
+        if (st.state == PlaybackState.STATE_PLAYING) pos += ((android.os.SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
+        return pos.coerceAtLeast(0L)
+    }
+
+    fun seekTo(c: Context, ms: Long) {
+        if (remote(c)) Link.send("seek", ms) else controller(c)?.transportControls?.seekTo(ms)
+    }
 
     private var uriKey: String? = null
     private var uriBmp: Bitmap? = null
 
     fun art(c: Context): Bitmap? {
+        if (remote(c)) return Link.mediaArt
         val md = controller(c)?.metadata ?: return null
         val direct = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
@@ -341,15 +372,23 @@ class BottomBar(private val a: BaseActivity, private val pal: Palette) {
     private val art = ImageView(a)
     private val title = a.label("", 14f, pal.text, true)
     private val artist = a.label("", 11f, pal.sub)
-    private val playBtn = a.label("\u25B6", 22f, pal.text, true)
+    private val playBtn = IconView(a, "play", pal.text)
     private val temp = a.label("", 14f, pal.text)
     private val obd = a.label("OBD", 12f, pal.sub, true)
     private var lastArt: Bitmap? = null
     private val appsRow = LinearLayout(a)
     private val closeAll = a.label("\u2715", 18f, pal.text, true)
     private var appsKey = ""
-    private val prevBtn: TextView
-    private val nextBtn: TextView
+    private val prevBtn: IconView
+    private val nextBtn: IconView
+
+    private fun ibtn(kind: String, click: () -> Unit): IconView {
+        val b = IconView(a, kind, pal.text)
+        b.background = a.pressable(0x00000000, pal.accent, 12)
+        b.setOnClickListener { click() }
+        b.pressScale()
+        return b
+    }
 
     private fun btn(text: String, size: Float = 22f, click: () -> Unit): TextView {
         val b = a.label(text, size, pal.text, true)
@@ -369,8 +408,8 @@ class BottomBar(private val a: BaseActivity, private val pal: Palette) {
             lp.setMargins(a.dp(2), 0, a.dp(2), 0)
             view.addView(v, lp)
         }
-        add(btn("\u2302", 26f) { a.goHome() }, a.dp(46))
-        add(btn("\u2630", 22f) { a.open(MenuActivity::class.java) }, a.dp(42))
+        add(ibtn("home") { a.goHome() }, a.dp(46))
+        add(ibtn("menu") { a.open(MenuActivity::class.java) }, a.dp(42))
         appsRow.orientation = LinearLayout.HORIZONTAL
         appsRow.gravity = Gravity.CENTER_VERTICAL
         view.addView(appsRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
@@ -383,13 +422,12 @@ class BottomBar(private val a: BaseActivity, private val pal: Palette) {
         }
         closeAll.visibility = View.GONE
         add(closeAll, a.dp(34))
-        prevBtn = btn("\u23EE", 20f) { a.mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+        prevBtn = ibtn("prev") { a.mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
         add(prevBtn, a.dp(38))
-        playBtn.gravity = Gravity.CENTER
         playBtn.background = a.pressable(pal.card, pal.accent, 18)
         playBtn.setOnClickListener { a.mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
         add(playBtn, a.dp(44))
-        nextBtn = btn("\u23ED", 20f) { a.mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }
+        nextBtn = ibtn("next") { a.mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }
         add(nextBtn, a.dp(38))
         prevBtn.visibility = View.GONE; playBtn.visibility = View.GONE; nextBtn.visibility = View.GONE
         art.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -423,7 +461,7 @@ class BottomBar(private val a: BaseActivity, private val pal: Palette) {
         obd.background = a.roundBg(pal.card, 10)
         obd.setOnClickListener { a.open(ObdActivity::class.java) }
         add(obd, a.dp(54))
-        add(btn("\uD83C\uDFA4", 22f) { a.startVoice() }, a.dp(44))
+        add(ibtn("mic") { a.startVoice() }, a.dp(44))
     }
 
     private fun refreshApps() {
@@ -453,7 +491,7 @@ class BottomBar(private val a: BaseActivity, private val pal: Palette) {
         val t = if (live) NowPlaying.title(a) else null
         title.text = t ?: ""
         artist.text = if (t != null) (NowPlaying.artist(a) ?: "") else ""
-        playBtn.text = if (NowPlaying.playing(a)) "\u23F8" else "\u25B6"
+        playBtn.set(if (NowPlaying.playing(a)) "pause" else "play")
         val b = if (live) NowPlaying.art(a) else null
         if (b !== lastArt || (b == null && art.visibility == View.VISIBLE)) {
             lastArt = b
@@ -482,6 +520,7 @@ abstract class BaseActivity : Activity() {
     open val showBack: Boolean = true
     open val showBar: Boolean = true
     open val isHome: Boolean = false
+    open val forceArt: Boolean = false
 
     abstract fun buildContent(): View
 
@@ -510,6 +549,7 @@ abstract class BaseActivity : Activity() {
             bar?.update()
             refreshWallpaper(false)
             for (b in battViews) b.text = Battery.text(this@BaseActivity)
+            Link.popNote()?.let { showBanner(it) }
             ui.postDelayed(this, 1000)
         }
     }
@@ -517,6 +557,8 @@ abstract class BaseActivity : Activity() {
     override fun onResume() {
         super.onResume()
         hideSystemUi()
+        OverlayService.homeVisible = true
+        applyBrightness()
         mapView?.onResume()
         val p = Theme.palette(this)
         if ((p.bg xor p.accent xor p.card) != palKey) { recreate(); return }
@@ -537,6 +579,7 @@ abstract class BaseActivity : Activity() {
 
     override fun onPause() {
         ui.removeCallbacksAndMessages(null)
+        OverlayService.homeVisible = false
         mapView?.onPause()
         Gps.stop()
         Trip.persist(this)
@@ -590,6 +633,32 @@ abstract class BaseActivity : Activity() {
     }
 
     private val battViews = ArrayList<TextView>()
+    private var bannerView: TextView? = null
+
+    /** A notification from the S25 slides in at the top for a few seconds. */
+    private fun showBanner(n: Link.Note) {
+        if (Prefs.get(this).getString("link_banner", "on") == "off") return
+        if (bannerView == null) {
+            val nv = label("", 15f, pal.text, true)
+            nv.setPadding(dp(16), dp(10), dp(16), dp(10))
+            nv.background = roundBg(if (pal.dark) 0xF2141A22.toInt() else 0xF2FFFFFF.toInt(), 16)
+            nv.elevation = dp(8).toFloat()
+            val lp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            lp.topMargin = dp(10)
+            rootFrame.addView(nv, lp)
+            bannerView = nv
+        }
+        val v: TextView = bannerView!!
+        v.text = n.app + "\n" + (if (n.title.isNotBlank()) n.title + ": " else "") + n.text
+        v.maxLines = 3
+        v.alpha = 0f
+        v.visibility = View.VISIBLE
+        v.translationY = -dp(30).toFloat()
+        v.animate().alpha(1f).translationY(0f).setDuration(260).withEndAction {
+            v.animate().alpha(0f).setStartDelay(5500).setDuration(400).withEndAction { v.visibility = View.GONE }.start()
+        }.start()
+    }
+
     private var liveView: LiveWallView? = null
     private var liveStyle = ""
 
@@ -637,8 +706,8 @@ abstract class BaseActivity : Activity() {
 
     private fun refreshWallpaper(force: Boolean) {
         val p = Prefs.get(this)
-        val mode = p.getString("wall", "off") ?: "off"
-        val show = mode != "off" && (isHome || p.getString("wall_all", "off") == "on")
+        val mode = if (forceArt) "art" else (p.getString("wall", "off") ?: "off")
+        val show = mode != "off" && (forceArt || isHome || p.getString("wall_all", "off") == "on")
         if (!show) {
             if (force || lastWallMode != "off") { wallView.setImageDrawable(null); dimView.setBackgroundColor(0) }
             mapView?.visibility = View.GONE
@@ -695,6 +764,13 @@ abstract class BaseActivity : Activity() {
         }
         lastWallMode = mode
         dimView.setBackgroundColor(if (pal.dark) 0x88000000.toInt() else 0x66FFFFFF)
+    }
+
+    fun applyBrightness() {
+        val v = Prefs.get(this).getInt("bright", 100)
+        val lp = window.attributes
+        lp.screenBrightness = if (v >= 100) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else v / 100f
+        window.attributes = lp
     }
 
     fun open(cls: Class<*>) {

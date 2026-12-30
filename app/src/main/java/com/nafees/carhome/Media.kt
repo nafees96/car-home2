@@ -1,168 +1,209 @@
 package com.nafees.carhome
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
-import android.media.MediaMetadata
-import android.media.session.MediaController
-import android.media.session.MediaSessionManager
-import android.media.session.PlaybackState
+import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 
 /** Does nothing by itself. Once the user switches on "notification access" for Car Home, Android lets us read the song title. */
 class NowPlayingService : NotificationListenerService()
 
+/** Full-screen player: big cover on the left, controls on the right, blurred cover as the background. */
 class MediaActivity : BaseActivity() {
-    override val screenTitle = "Music"
+    override val showBack = false
+    override val showBar = false
+    override val forceArt = true
+
     private lateinit var title: TextView
     private lateinit var artist: TextView
+    private lateinit var source: TextView
     private lateinit var hint: TextView
-    private lateinit var playBtn: TextView
-    private lateinit var artView: android.widget.ImageView
-    private var lastArt: android.graphics.Bitmap? = null
-    private lateinit var seek: android.widget.SeekBar
+    private lateinit var artView: ImageView
+    private lateinit var note: TextView
+    private lateinit var seek: SeekBar
     private lateinit var posTv: TextView
     private lateinit var durTv: TextView
+    private lateinit var playIcon: IconView
+    private lateinit var muteIcon: IconView
+    private lateinit var vol: SeekBar
     private var dragging = false
+    private var volDragging = false
     private var trackLen = 0L
+    private var lastArt: Bitmap? = null
 
     private fun fmt(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return "%d:%02d".format(s / 60, s % 60) }
 
+    private fun circle(kind: String, sizeDp: Int, filled: Boolean, onClick: () -> Unit): Pair<View, IconView> {
+        val f = FrameLayout(this)
+        val d = GradientDrawable()
+        d.shape = GradientDrawable.OVAL
+        d.setColor(if (filled) pal.accent else (if (pal.dark) 0x30FFFFFF else 0x22000000))
+        if (!filled) d.setStroke(dp(1), if (pal.dark) 0x30FFFFFF else 0x20000000)
+        f.background = d
+        val ic = IconView(this, kind, if (filled) (if (pal.dark) 0xFF0B0F14.toInt() else 0xFFFFFFFF.toInt()) else pal.text)
+        f.addView(ic, FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp)))
+        f.isClickable = true
+        f.setOnClickListener { onClick() }
+        f.pressScale()
+        return Pair(f, ic)
+    }
+
+    private fun chip(text: String, onClick: () -> Unit): TextView {
+        val t = label(text, 14f, pal.text, true)
+        t.gravity = Gravity.CENTER
+        t.setPadding(dp(14), dp(7), dp(14), dp(7))
+        t.background = roundBg(if (pal.dark) 0x30FFFFFF else 0x22000000, 18)
+        t.setOnClickListener { onClick() }
+        t.pressScale()
+        return t
+    }
+
     override fun buildContent(): View {
         val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-        root.setPadding(dp(14), dp(4), dp(14), dp(10))
+        root.orientation = LinearLayout.HORIZONTAL
+        root.setPadding(dp(22), dp(16), dp(22), dp(16))
 
-        val info = LinearLayout(this)
-        info.orientation = LinearLayout.HORIZONTAL
-        info.gravity = Gravity.CENTER_VERTICAL
-        info.setPadding(dp(14), dp(10), dp(14), dp(10))
-        info.background = roundBg(pal.card, 16)
-        artView = android.widget.ImageView(this)
-        artView.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-        artView.background = roundBg(if (pal.dark) 0x33FFFFFF else 0x22000000, 16)
-        info.addView(artView, LinearLayout.LayoutParams(dp(170), dp(170)))
-        val textCol = LinearLayout(this)
-        textCol.orientation = LinearLayout.VERTICAL
-        textCol.gravity = Gravity.CENTER_VERTICAL
-        textCol.setPadding(dp(20), 0, 0, 0)
+        // cover
+        val artBox = FrameLayout(this)
+        artBox.background = roundBg(if (pal.dark) 0x30FFFFFF else 0x22000000, 22)
+        artBox.clipToOutline = true
+        artBox.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(22).toFloat()) }
+        }
+        artView = ImageView(this)
+        artView.scaleType = ImageView.ScaleType.CENTER_CROP
+        artBox.addView(artView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        note = label("\u266A", 90f, pal.sub)
+        note.gravity = Gravity.CENTER
+        artBox.addView(note, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        artBox.elevation = dp(10).toFloat()
+        val alp = LinearLayout.LayoutParams(dp(300), LinearLayout.LayoutParams.MATCH_PARENT)
+        root.addView(artBox, alp)
+        artBox.addOnLayoutChangeListener { v, _, t, _, b, _, _, _, _ ->
+            val h = b - t
+            if (h > 0 && v.layoutParams.width != h) { v.layoutParams.width = h; v.post { v.requestLayout() } }
+        }
+
+        // right column
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.setPadding(dp(26), 0, 0, 0)
+
+        val top = LinearLayout(this)
+        top.orientation = LinearLayout.HORIZONTAL
+        top.gravity = Gravity.CENTER_VERTICAL
+        top.addView(circle("back", 30, false) { finish() }.first, LinearLayout.LayoutParams(dp(42), dp(42)))
+        source = label("", 13f, pal.sub, true)
+        source.setPadding(dp(12), 0, 0, 0)
+        top.addView(source, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(makeBattery(15f))
+        col.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44)))
+
+        val mid = LinearLayout(this)
+        mid.orientation = LinearLayout.VERTICAL
+        mid.gravity = Gravity.CENTER_VERTICAL
         title = label("Nothing playing", 30f, pal.text, true)
-        title.maxLines = 3
-        artist = label("", 20f, pal.sub)
-        hint = label("", 13f, pal.sub)
-        textCol.addView(title)
-        textCol.addView(artist)
-        textCol.addView(hint)
-        info.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val ilp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.2f)
-        ilp.bottomMargin = dp(8)
-        root.addView(info, ilp)
+        title.maxLines = 2
+        title.ellipsize = android.text.TextUtils.TruncateAt.END
+        artist = label("", 18f, pal.sub)
+        artist.maxLines = 1
+        hint = label("", 12f, pal.sub)
+        hint.maxLines = 2
+        mid.addView(title)
+        mid.addView(artist)
+        mid.addView(hint)
+        col.addView(mid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val controls = LinearLayout(this)
-        controls.orientation = LinearLayout.HORIZONTAL
-        playBtn = bigButton("\u25B6", 1.4f) { mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
-        controls.addView(bigButton("\u23EE", 1f) { mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }, btnLp(1f))
-        controls.addView(playBtn, btnLp(1.4f))
-        controls.addView(bigButton("\u23ED", 1f) { mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }, btnLp(1f))
-        controls.addView(bigButton("\uD83D\uDD09", 1f) { volume(AudioManager.ADJUST_LOWER) }, btnLp(1f))
-        controls.addView(bigButton("\uD83D\uDD0A", 1f) { volume(AudioManager.ADJUST_RAISE) }, btnLp(1f))
-        root.addView(controls, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-
+        // progress
         val seekRow = LinearLayout(this)
         seekRow.orientation = LinearLayout.HORIZONTAL
         seekRow.gravity = Gravity.CENTER_VERTICAL
-        seekRow.setPadding(dp(6), 0, dp(6), 0)
-        posTv = label("0:00", 15f, pal.sub)
-        durTv = label("0:00", 15f, pal.sub)
-        seek = android.widget.SeekBar(this)
+        posTv = label("0:00", 13f, pal.sub)
+        durTv = label("0:00", 13f, pal.sub)
+        seek = SeekBar(this)
         seek.max = 1000
         seek.progressTintList = android.content.res.ColorStateList.valueOf(pal.accent)
         seek.thumbTintList = android.content.res.ColorStateList.valueOf(pal.accent)
-        seek.setPadding(dp(18), dp(10), dp(18), dp(10))
-        seek.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
-                if (fromUser && trackLen > 0) posTv.text = fmt(trackLen * p / 1000L)
-            }
-            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) { dragging = true }
-            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {
+        seek.setPadding(dp(14), dp(8), dp(14), dp(8))
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser && trackLen > 0) posTv.text = fmt(trackLen * p / 1000L) }
+            override fun onStartTrackingTouch(sb: SeekBar?) { dragging = true }
+            override fun onStopTrackingTouch(sb: SeekBar?) {
                 dragging = false
-                val c = controller()
-                if (c != null && trackLen > 0 && sb != null) c.transportControls.seekTo(trackLen * sb.progress / 1000L)
+                if (trackLen > 0 && sb != null) NowPlaying.seekTo(this@MediaActivity, trackLen * sb.progress / 1000L)
             }
         })
         seekRow.addView(posTv)
-        seekRow.addView(seek, LinearLayout.LayoutParams(0, dp(46), 1f))
+        seekRow.addView(seek, LinearLayout.LayoutParams(0, dp(38), 1f))
         seekRow.addView(durTv)
-        root.addView(seekRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)))
+        col.addView(seekRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(38)))
 
-        val more = LinearLayout(this)
-        more.orientation = LinearLayout.HORIZONTAL
-        more.addView(bigButton("\uD83D\uDD07 Mute", 1f, 20f) { toggleMute() }, btnLp(1f))
-        more.addView(bigButton("\uD83D\uDD00 Output", 1f, 20f) {
-            safeStart(Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "Open Bluetooth settings yourself")
-        }, btnLp(1f))
-        root.addView(more, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(68)))
+        // transport
+        val tr = LinearLayout(this)
+        tr.orientation = LinearLayout.HORIZONTAL
+        tr.gravity = Gravity.CENTER
+        val prev = circle("prev", 30, false) { mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+        val play = circle("play", 38, true) { mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
+        playIcon = play.second
+        val next = circle("next", 30, false) { mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }
+        tr.addView(prev.first, LinearLayout.LayoutParams(dp(56), dp(56)).also { it.setMargins(dp(14), 0, dp(14), 0) })
+        tr.addView(play.first, LinearLayout.LayoutParams(dp(74), dp(74)).also { it.setMargins(dp(14), 0, dp(14), 0) })
+        tr.addView(next.first, LinearLayout.LayoutParams(dp(56), dp(56)).also { it.setMargins(dp(14), 0, dp(14), 0) })
+        col.addView(tr, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(78)))
 
-        val bottom = LinearLayout(this)
-        bottom.orientation = LinearLayout.HORIZONTAL
-        bottom.addView(bigButton("Open music app", 1f, 16f) { openMusicApp() }, btnLp(1f))
-        bottom.addView(bigButton("Show song titles", 1f, 16f) {
-            safeStart(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS), "Open Settings > Notification access yourself")
-        }, btnLp(1f))
-        root.addView(bottom, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(64)))
+        // volume and extras
+        val bot = LinearLayout(this)
+        bot.orientation = LinearLayout.HORIZONTAL
+        bot.gravity = Gravity.CENTER_VERTICAL
+        val mute = circle("vol", 26, false) { toggleMute() }
+        muteIcon = mute.second
+        bot.addView(mute.first, LinearLayout.LayoutParams(dp(38), dp(38)))
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        vol = SeekBar(this)
+        vol.max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        vol.progress = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        vol.progressTintList = android.content.res.ColorStateList.valueOf(pal.accent)
+        vol.thumbTintList = android.content.res.ColorStateList.valueOf(pal.accent)
+        vol.setPadding(dp(14), dp(8), dp(14), dp(8))
+        vol.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                if (fromUser) am.setStreamVolume(AudioManager.STREAM_MUSIC, p, 0)
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) { volDragging = true }
+            override fun onStopTrackingTouch(sb: SeekBar?) { volDragging = false }
+        })
+        bot.addView(vol, LinearLayout.LayoutParams(0, dp(38), 1f))
+        bot.addView(chip("Open player") { openMusicApp() }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
+        bot.addView(chip("Output") { safeStart(Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "Open Bluetooth settings yourself") },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).also { it.leftMargin = dp(8) })
+        col.addView(bot, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)))
+
+        root.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         return root
-    }
-
-    private fun btnLp(w: Float): LinearLayout.LayoutParams {
-        val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, w)
-        lp.setMargins(dp(4), dp(4), dp(4), dp(4))
-        return lp
-    }
-
-    private fun bigButton(text: String, w: Float, size: Float = 34f, onClick: () -> Unit): TextView {
-        val b = label(text, size, pal.text, true)
-        b.gravity = Gravity.CENTER
-        b.background = pressable(pal.card, pal.accent, 16)
-        b.isClickable = true
-        b.setOnClickListener { onClick() }
-        return b
-    }
-
-    private fun seekBy(deltaMs: Long) {
-        val c = controller()
-        if (c == null) { toast("Nothing playing"); return }
-        val st = c.playbackState
-        if (st == null) return
-        var pos = st.position
-        if (st.state == PlaybackState.STATE_PLAYING) {
-            pos += ((android.os.SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
-        }
-        val dur = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-        var target = (pos + deltaMs).coerceAtLeast(0L)
-        if (dur > 0L) target = target.coerceAtMost(dur - 500L)
-        c.transportControls.seekTo(target)
     }
 
     private fun toggleMute() {
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        if (android.os.Build.VERSION.SDK_INT >= 23) {
-            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
+        if (Build.VERSION.SDK_INT >= 23) {
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0)
         } else {
             @Suppress("DEPRECATION")
-            am.setStreamMute(AudioManager.STREAM_MUSIC, !(am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0))
+            am.setStreamMute(AudioManager.STREAM_MUSIC, am.getStreamVolume(AudioManager.STREAM_MUSIC) != 0)
         }
-    }
-
-    private fun volume(dir: Int) {
-        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI)
     }
 
     private fun openMusicApp() {
@@ -175,15 +216,6 @@ class MediaActivity : BaseActivity() {
         }
     }
 
-    private fun controller(): MediaController? = try {
-        val msm = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
-        msm.getActiveSessions(ComponentName(this, NowPlayingService::class.java)).firstOrNull()
-    } catch (e: SecurityException) {
-        null
-    } catch (e: Exception) {
-        null
-    }
-
     private fun notificationAccessOn(): Boolean {
         val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
         return flat.contains(packageName)
@@ -191,34 +223,41 @@ class MediaActivity : BaseActivity() {
 
     private val tick = object : Runnable {
         override fun run() {
-            val c = controller()
-            if (c != null) {
-                val md = c.metadata
-                title.text = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Playing"
-                artist.text = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""
-                playBtn.text = if (c.playbackState?.state == PlaybackState.STATE_PLAYING) "\u23F8" else "\u25B6"
+            val c = this@MediaActivity
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (NowPlaying.active(c)) {
+                title.text = NowPlaying.title(c) ?: "Playing"
+                artist.text = NowPlaying.artist(c) ?: ""
+                source.text = if (NowPlaying.remote(c)) "PLAYING FROM YOUR S25" else "NOW PLAYING"
                 hint.text = ""
-                val st = c.playbackState
-                trackLen = md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-                if (st != null && trackLen > 0 && !dragging) {
-                    var pos = st.position
-                    if (st.state == PlaybackState.STATE_PLAYING) pos += ((android.os.SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
-                    pos = pos.coerceIn(0L, trackLen)
+                playIcon.set(if (NowPlaying.playing(c)) "pause" else "play")
+                trackLen = NowPlaying.duration(c)
+                if (trackLen > 0 && !dragging) {
+                    val pos = NowPlaying.position(c).coerceIn(0L, trackLen)
                     seek.progress = (pos * 1000L / trackLen).toInt()
                     posTv.text = fmt(pos)
                     durTv.text = fmt(trackLen)
                 }
                 seek.isEnabled = trackLen > 0
-                val b = NowPlaying.art(this@MediaActivity)
-                if (b !== lastArt) { lastArt = b; if (b != null) artView.setImageBitmap(b) else artView.setImageDrawable(null) }
+                val b = NowPlaying.art(c)
+                if (b !== lastArt) {
+                    lastArt = b
+                    if (b != null) { artView.setImageBitmap(b); note.visibility = View.GONE } else { artView.setImageDrawable(null); note.visibility = View.VISIBLE }
+                }
             } else {
-                if (lastArt != null) { lastArt = null; artView.setImageDrawable(null) }
-                seek.progress = 0; posTv.text = "0:00"; durTv.text = "0:00"
                 title.text = "Nothing playing"
                 artist.text = ""
-                hint.text = if (notificationAccessOn()) "Start music in your music app" else "Tap \"Show song titles\" and switch on Car Home to see what is playing"
+                source.text = ""
+                playIcon.set("play")
+                hint.text = if (notificationAccessOn()) "Start a song in your music app, or from the S25" else "Allow notification access for Car Home (Settings) so song titles and cover art show here"
+                if (lastArt != null) { lastArt = null; artView.setImageDrawable(null) }
+                note.visibility = View.VISIBLE
+                seek.progress = 0; posTv.text = "0:00"; durTv.text = "0:00"; trackLen = 0L
             }
-            ui.postDelayed(this, 1000)
+            if (!volDragging) vol.progress = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val muted = if (Build.VERSION.SDK_INT >= 23) am.isStreamMute(AudioManager.STREAM_MUSIC) else am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+            muteIcon.set(if (muted) "mute" else "vol")
+            ui.postDelayed(this, 500)
         }
     }
 

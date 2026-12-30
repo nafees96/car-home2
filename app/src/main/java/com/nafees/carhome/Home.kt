@@ -250,6 +250,7 @@ class HomeActivity : BaseActivity() {
         super.onResume()
         rebuild()
         ui.post(refresh)
+        OverlayService.sync(this)
         Obd.autoConnect(this)
         if (System.currentTimeMillis() - Weather.updatedAt(this) > 30 * 60 * 1000L) {
             Weather.fetch(this) { }
@@ -272,7 +273,9 @@ class MenuActivity : BaseActivity() {
             Entry("\uD83C\uDFB5", "Music", "art & control") { open(MediaActivity::class.java) },
             Entry("\uD83D\uDCDE", "Phone", "calls & contacts") { open(PhoneActivity::class.java) },
             Entry("\u26C5", "Weather", "forecast") { open(WeatherActivity::class.java) },
-            Entry("\uD83D\uDDFA\uFE0F", "Navigate", "Waze / Maps") { navigate() },
+            Entry("\uD83E\uDDED", "Map & search", "own map, voice guidance") { open(NavActivity::class.java) },
+            Entry("\uD83D\uDDFA\uFE0F", "Waze / Maps", "full apps") { navigate() },
+            Entry("\uD83D\uDCF2", "Your S25", "notifications, calls") { open(S25Activity::class.java) },
             Entry("\uD83D\uDD27", "Car data", "OBD2 live") { open(ObdActivity::class.java) },
             Entry("\uD83E\uDDE9", "Apps", "hold to pin") { open(AppsActivity::class.java) },
             Entry("\uD83D\uDCF1", "Android Auto", "& Apple CarPlay") { projection() },
