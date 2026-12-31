@@ -311,6 +311,13 @@ class AutoHomeActivity : NavActivity() {
             col.addView(b, LinearLayout.LayoutParams(-1, dp(46)).also { it.topMargin = dp(8) })
         }
         val onAcc = if (pal.dark) 0xFF0B0F14.toInt() else 0xFFFFFFFF.toInt()
+        val tg = label("", 16f, pal.text, true)
+        tg.gravity = Gravity.CENTER
+        fun paint() { tg.text = "Auto-start Android Auto:  " + (if (AaAuto.on(this)) "ON" else "OFF"); tg.background = roundBg(if (AaAuto.on(this)) pal.accent and 0x00FFFFFF or 0x66000000 else (if (pal.dark) 0x30FFFFFF else 0x22000000), 24) }
+        paint()
+        tg.setOnClickListener { AaAuto.set(this, !AaAuto.on(this)); paint() }
+        tg.pressScale()
+        col.addView(tg, LinearLayout.LayoutParams(-1, dp(46)).also { it.topMargin = dp(8) })
         big("Show Android Auto", pal.accent, onAcc) { showHu() }
         big("Connection options, self mode, CarPlay", if (pal.dark) 0x30FFFFFF else 0x22000000, pal.text) { openHeadunitHome() }
         return col
@@ -567,6 +574,7 @@ class AutoHomeActivity : NavActivity() {
         super.onResume()
         if (provider() != builtProvider) { recreate(); return }
         CrashLog.showIfAny(this)
+        AaAuto.sync(this)
         if (builtProvider == "auto") {
             try { lam?.dispatchResume() } catch (e: Throwable) { }
             if (Prefs.get(this).getString("hu_embed", "on") == "on") {
@@ -586,7 +594,7 @@ class AutoHomeActivity : NavActivity() {
         if (i == null || !i.getBooleanExtra("autostart", false)) return
         i.removeExtra("autostart")
         val p = Prefs.get(this)
-        if (!p.getBoolean("auto_hr", true)) return
+        if (!AaAuto.on(this) || !p.getBoolean("auto_hr", true)) return
         val now = System.currentTimeMillis()
         if (now - p.getLong("auto_hr_t", 0L) < 30000L) return
         p.edit().putLong("auto_hr_t", now).apply()

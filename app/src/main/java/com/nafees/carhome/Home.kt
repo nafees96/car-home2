@@ -268,7 +268,7 @@ class HomeActivity : BaseActivity() {
         if (i == null || !i.getBooleanExtra("autostart", false)) return
         i.removeExtra("autostart")
         val p = Prefs.get(this)
-        if (!p.getBoolean("auto_hr", true)) return
+        if (!AaAuto.on(this) || !p.getBoolean("auto_hr", true)) return
         val now = System.currentTimeMillis()
         if (now - p.getLong("auto_hr_t", 0L) < 30000L) return
         p.edit().putLong("auto_hr_t", now).apply()

@@ -816,3 +816,24 @@ abstract class BaseActivity : Activity() {
         }
     }
 }
+
+
+/** Car Home's single "Auto-start Android Auto" switch drives Headunit's own auto-start options. */
+object AaAuto {
+    fun on(c: Context) = Prefs.get(c).getString("aa_autostart", "on") == "on"
+
+    fun set(c: Context, v: Boolean) {
+        Prefs.get(c).edit().putString("aa_autostart", if (v) "on" else "off").apply()
+        sync(c)
+    }
+
+    fun sync(c: Context) {
+        try {
+            val s = com.andrerinas.openheadunit.utils.Settings(c)
+            val v = on(c)
+            s.autoStartOnUsb = v
+            s.autoStartOnScreenOn = v
+            s.autoStartOnBoot = v
+        } catch (e: Throwable) { }
+    }
+}
