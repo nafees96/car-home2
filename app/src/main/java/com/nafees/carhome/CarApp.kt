@@ -56,6 +56,7 @@ class CarApp : com.andrerinas.openheadunit.App() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        AaAuto.sync(this)
         val f = IntentFilter()
         f.addAction(Intent.ACTION_POWER_CONNECTED)
         f.addAction(Intent.ACTION_POWER_DISCONNECTED)

@@ -827,11 +827,26 @@ object AaAuto {
         sync(c)
     }
 
+    /** The Mate's USB port is the PhoneLink link to the head unit, so Headunit's own USB handling stays off unless asked for. */
+    fun usbOn(c: Context) = Prefs.get(c).getString("hu_usb", "off") == "on"
+
+    fun applyUsb(c: Context) {
+        try {
+            val cn = android.content.ComponentName(c, "com.andrerinas.openheadunit.app.UsbAttachedActivity")
+            c.packageManager.setComponentEnabledSetting(
+                cn,
+                if (usbOn(c)) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                android.content.pm.PackageManager.DONT_KILL_APP
+            )
+        } catch (e: Throwable) { }
+    }
+
     fun sync(c: Context) {
+        applyUsb(c)
         try {
             val s = com.andrerinas.openheadunit.utils.Settings(c)
             val v = on(c)
-            s.autoStartOnUsb = v
+            s.autoStartOnUsb = v && usbOn(c)
             s.autoStartOnScreenOn = v
             s.autoStartOnBoot = v
         } catch (e: Throwable) { }
