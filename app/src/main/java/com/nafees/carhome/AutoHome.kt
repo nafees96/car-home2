@@ -564,6 +564,7 @@ class AutoHomeActivity : NavActivity() {
     override fun onResume() {
         super.onResume()
         if (provider() != builtProvider) { recreate(); return }
+        CrashLog.showIfAny(this)
         if (builtProvider == "auto") {
             try { lam?.dispatchResume() } catch (e: Throwable) { }
             if (Prefs.get(this).getString("hu_embed", "on") == "on") {

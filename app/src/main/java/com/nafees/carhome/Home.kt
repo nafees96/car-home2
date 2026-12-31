@@ -288,6 +288,7 @@ class HomeActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         if (forwarded) return
+        CrashLog.showIfAny(this)
         AW.start(this)
         rebuild()
         ui.post(refresh)
