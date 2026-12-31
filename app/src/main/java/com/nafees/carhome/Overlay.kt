@@ -60,7 +60,10 @@ class OverlayService : Service() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.createNotificationChannel(NotificationChannel("bar", "App bar", NotificationManager.IMPORTANCE_MIN))
             val n = Notification.Builder(this, "bar").setContentTitle("Car Home app bar").setSmallIcon(android.R.drawable.ic_menu_compass).build()
-            startForeground(77, n)
+            try {
+                if (Build.VERSION.SDK_INT >= 34) startForeground(77, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                else startForeground(77, n)
+            } catch (e: Exception) { stopSelf(); return }
         }
         build()
     }
