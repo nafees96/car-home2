@@ -272,7 +272,7 @@ class HomeActivity : BaseActivity() {
         val now = System.currentTimeMillis()
         if (now - p.getLong("auto_hr_t", 0L) < 30000L) return
         p.edit().putLong("auto_hr_t", now).apply()
-        ui.postDelayed({ if (isInstalled("gb.xxy.hr")) launchPackage("gb.xxy.hr") }, 1500)
+        ui.postDelayed({ projection() }, 1500)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

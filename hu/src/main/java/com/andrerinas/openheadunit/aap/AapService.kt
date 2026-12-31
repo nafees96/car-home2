@@ -2061,6 +2061,12 @@ class AapService : Service() {
 
         screenlessSession = false
 
+        val embedHost = com.andrerinas.openheadunit.HuBridge.embedHandler
+        if (embedHost != null) {
+            try { if (embedHost()) { AppLog.i("AapService: projection shown inside Car Home"); return true } }
+            catch (e: Exception) { AppLog.w("AapService: embed host failed, launching the activity: ${e.message}") }
+        }
+
         val intent = AapProjectionActivity.intent(this).apply {
             putExtra(AapProjectionActivity.EXTRA_FOCUS, true)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)

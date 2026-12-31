@@ -49,6 +49,11 @@ class AutoHomeActivity : NavActivity() {
     private var extText: TextView? = null
     private var extSpeed: TextView? = null
     private var extHint: TextView? = null
+    private var lam: android.app.LocalActivityManager? = null
+    private var huHost: FrameLayout? = null
+    private var huPanel: View? = null
+    private var huStatus: TextView? = null
+    private var embedded = false
     private var dismissed = ""
     private var shownNote = ""
 
@@ -185,7 +190,7 @@ class AutoHomeActivity : NavActivity() {
 
     private fun provider(): String = Prefs.get(this).getString("map_app", "builtin") ?: "builtin"
     private fun pkgOf(p: String) = if (p == "waze") NavNotif.WAZE else NavNotif.GMAPS
-    private fun nameOf(p: String) = if (p == "waze") "Waze" else "Google Maps"
+    private fun nameOf(p: String) = if (p == "waze") "Waze" else if (p == "auto") "Android Auto" else "Google Maps"
 
     private fun goTo(q: String) {
         if (q.isBlank()) return
@@ -270,7 +275,97 @@ class AutoHomeActivity : NavActivity() {
         return col
     }
 
+    private fun huState(): String = try {
+        when (com.andrerinas.openheadunit.App.provide(this).commManager.connectionState.value.javaClass.simpleName) {
+            "Disconnected" -> "Waiting for your phone"
+            "TransportStarted" -> "Connected"
+            "Connected", "StartingTransport", "HandshakeComplete" -> "Connecting\u2026"
+            else -> "Waiting for your phone"
+        }
+    } catch (e: Throwable) { "Starting\u2026" }
+
+    private fun huConnected() = huState() == "Connected"
+
+    /** Panel shown while no phone is projecting; the picture replaces it as soon as a session starts. */
+    private fun buildHuPanel(): View {
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.background = roundBg(panel(), 22)
+        col.setPadding(dp(14), dp(12), dp(14), dp(12))
+        val head = label("Android Auto  \u2022  CarPlay", 20f, pal.accent, true)
+        head.setPadding(0, 0, dp(100), 0)
+        col.addView(head)
+        val st = label("Waiting for your phone", 22f, pal.text, true)
+        huStatus = st
+        col.addView(st, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(10) })
+        col.addView(label("Plug the phone in by USB, or start wireless / self mode. The picture appears here by itself.", 13f, pal.sub).also { it.maxLines = 4 }, LinearLayout.LayoutParams(-1, -2).also { it.topMargin = dp(4) })
+        col.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        fun big(t: String, bg: Int, fg: Int, f: () -> Unit) {
+            val b = label(t, 16f, fg, true)
+            b.gravity = Gravity.CENTER
+            b.background = roundBg(bg, 24)
+            b.setOnClickListener { f() }
+            b.pressScale()
+            col.addView(b, LinearLayout.LayoutParams(-1, dp(46)).also { it.topMargin = dp(8) })
+        }
+        val onAcc = if (pal.dark) 0xFF0B0F14.toInt() else 0xFFFFFFFF.toInt()
+        big("Show Android Auto", pal.accent, onAcc) { showHu() }
+        big("Connection options, self mode, CarPlay", if (pal.dark) 0x30FFFFFF else 0x22000000, pal.text) { openHeadunitHome() }
+        return col
+    }
+
+    private fun openHeadunitHome() {
+        safeStart(Intent(this, com.andrerinas.openheadunit.main.MainActivity::class.java), "Headunit could not open")
+    }
+
+    /** Show the projection inside the widget (or full screen when embedding is off or fails). */
+    private fun showHu(): Boolean {
+        if (Prefs.get(this).getString("hu_embed", "on") == "off") {
+            safeStart(com.andrerinas.openheadunit.aap.AapProjectionActivity.intent(this), "Android Auto could not open")
+            return true
+        }
+        return embedHu()
+    }
+
+    private fun embedHu(): Boolean {
+        val l = lam ?: return false
+        val host = huHost ?: return false
+        if (embedded) return true
+        return try {
+            val intent = Intent(this, com.andrerinas.openheadunit.aap.AapProjectionActivity::class.java)
+            intent.putExtra(com.andrerinas.openheadunit.aap.AapProjectionActivity.EXTRA_FOCUS, true)
+            val w = l.startActivity("hu", intent) ?: return false
+            host.removeAllViews()
+            host.addView(w.decorView, FrameLayout.LayoutParams(-1, -1))
+            host.visibility = View.VISIBLE
+            huPanel?.visibility = View.GONE
+            l.dispatchResume()
+            embedded = true
+            true
+        } catch (e: Throwable) {
+            toast("Android Auto could not be shown here: " + (e.message ?: e.javaClass.simpleName))
+            false
+        }
+    }
+
+    private fun closeHu() {
+        try { lam?.destroyActivity("hu", true) } catch (e: Throwable) { }
+        huHost?.removeAllViews()
+        huHost?.visibility = View.GONE
+        huPanel?.visibility = View.VISIBLE
+        embedded = false
+    }
+
+    private fun updateHu() {
+        huStatus?.text = huState()
+        if (embedded) {
+            val act = try { lam?.getActivity("hu") } catch (e: Throwable) { null }
+            if (act == null || act.isFinishing) closeHu()
+        }
+    }
+
     private fun openExternal() {
+        if (builtProvider == "auto") { showHu(); return }
         val pk = pkgOf(builtProvider)
         if (!launchPackage(pk)) toast("${nameOf(builtProvider)} is not installed on this phone")
     }
@@ -293,21 +388,33 @@ class AutoHomeActivity : NavActivity() {
         val rightW = dp(304)
         mapBox = FrameLayout(this)
         mapBox.addView(mapPart, FrameLayout.LayoutParams(-1, -1))
-        if (builtProvider != "builtin") {
+        if (builtProvider == "auto") {
+            mapPart.visibility = View.GONE
+            val l = android.app.LocalActivityManager(this, true)
+            l.dispatchCreate(null)
+            lam = l
+            val host = FrameLayout(this)
+            host.visibility = View.GONE
+            huHost = host
+            val panelView = buildHuPanel()
+            huPanel = panelView
+            mapBox.addView(panelView, FrameLayout.LayoutParams(-1, -1).also { it.setMargins(dp(8), dp(8), dp(8), dp(8)) })
+            mapBox.addView(host, FrameLayout.LayoutParams(-1, -1))
+        } else if (builtProvider != "builtin") {
             mapPart.visibility = View.GONE
             mapBox.addView(buildExt(), FrameLayout.LayoutParams(-1, -1).also { it.setMargins(dp(8), dp(8), dp(8), dp(8)) })
         }
         // provider switch + expand, top right of the map area
         val tools = LinearLayout(this)
         tools.orientation = LinearLayout.HORIZONTAL
-        val pv = label(if (builtProvider == "waze") "W" else if (builtProvider == "google") "G" else "\uD83D\uDDFA", 18f, pal.text, true)
+        val pv = label(if (builtProvider == "waze") "W" else if (builtProvider == "google") "G" else if (builtProvider == "auto") "A" else "\uD83D\uDDFA", 18f, pal.text, true)
         pv.gravity = Gravity.CENTER
         pv.background = roundBg(panel(), 22)
         pv.elevation = dp(6).toFloat()
         pv.setOnClickListener {
-            val nx = when (builtProvider) { "builtin" -> "waze"; "waze" -> "google"; else -> "builtin" }
+            val nx = when (builtProvider) { "builtin" -> "waze"; "waze" -> "google"; "google" -> "auto"; else -> "builtin" }
             Prefs.get(this).edit().putString("map_app", nx).apply()
-            toast("Map: " + (if (nx == "builtin") "built-in" else nameOf(nx)))
+            toast("Map: " + (if (nx == "builtin") "built-in" else if (nx == "auto") "Android Auto" else nameOf(nx)))
             recreate()
         }
         pv.pressScale()
@@ -317,7 +424,7 @@ class AutoHomeActivity : NavActivity() {
         expandBtn.background = roundBg(panel(), 22)
         expandBtn.elevation = dp(6).toFloat()
         expandBtn.setOnClickListener {
-            if (builtProvider == "builtin") { expanded = !expanded; applyExpanded() } else openExternal()
+            if (builtProvider == "builtin" || builtProvider == "auto") { expanded = !expanded; applyExpanded() } else openExternal()
         }
         expandBtn.pressScale()
         tools.addView(expandBtn, LinearLayout.LayoutParams(dp(44), dp(44)))
@@ -422,7 +529,7 @@ class AutoHomeActivity : NavActivity() {
 
     private val tick = object : Runnable {
         override fun run() {
-            try { updateNote(); updateMedia(); if (builtProvider != "builtin") updateExt() } catch (e: Exception) { }
+            try { updateNote(); updateMedia(); if (builtProvider == "auto") updateHu() else if (builtProvider != "builtin") updateExt() } catch (e: Exception) { }
             ui.postDelayed(this, 700)
         }
     }
@@ -438,9 +545,31 @@ class AutoHomeActivity : NavActivity() {
         handleAutostart(intent)
     }
 
+    override fun onPause() {
+        com.andrerinas.openheadunit.HuBridge.embedHandler = null
+        try { lam?.dispatchPause(isFinishing) } catch (e: Throwable) { }
+        super.onPause()
+    }
+
+    override fun onStop() {
+        try { lam?.dispatchStop() } catch (e: Throwable) { }
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        try { lam?.dispatchDestroy(isFinishing) } catch (e: Throwable) { }
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         if (provider() != builtProvider) { recreate(); return }
+        if (builtProvider == "auto") {
+            try { lam?.dispatchResume() } catch (e: Throwable) { }
+            if (Prefs.get(this).getString("hu_embed", "on") == "on") {
+                com.andrerinas.openheadunit.HuBridge.embedHandler = { runOnUiThread { embedHu() }; true }
+            }
+        }
         shownNote = ""
         ui.post(tick)
         OverlayService.sync(this)
@@ -457,6 +586,6 @@ class AutoHomeActivity : NavActivity() {
         val now = System.currentTimeMillis()
         if (now - p.getLong("auto_hr_t", 0L) < 30000L) return
         p.edit().putLong("auto_hr_t", now).apply()
-        ui.postDelayed({ if (isInstalled("gb.xxy.hr")) launchPackage("gb.xxy.hr") }, 1500)
+        ui.postDelayed({ openHeadunitHome() }, 1500)
     }
 }

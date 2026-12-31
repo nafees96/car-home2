@@ -779,7 +779,8 @@ abstract class BaseActivity : Activity() {
 
     /** Straight into Headunit Reloaded (Android Auto). */
     fun projection() {
-        if (!launchPackage("gb.xxy.hr")) toast("Install Headunit Reloaded to use Android Auto")
+        startActivity(Intent(this, com.andrerinas.openheadunit.main.MainActivity::class.java))
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
 
     fun navigate() {
