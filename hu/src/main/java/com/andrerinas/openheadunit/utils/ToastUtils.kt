@@ -15,7 +15,7 @@ object ToastUtils {
     fun showToast(context: Context?, text: String, duration: Int = Toast.LENGTH_SHORT, force: Boolean = false) {
         if (context == null) return
         if (force || isToastEnabled(context)) {
-            Toast.makeText(context, text, duration).show()
+            onMain { Toast.makeText(context, text, duration).show() }
         }
     }
 
@@ -23,7 +23,14 @@ object ToastUtils {
     fun showToast(context: Context?, resId: Int, duration: Int = Toast.LENGTH_SHORT, force: Boolean = false) {
         if (context == null) return
         if (force || isToastEnabled(context)) {
-            Toast.makeText(context, resId, duration).show()
+            onMain { Toast.makeText(context, resId, duration).show() }
+        }
+    }
+
+    /** Toasts need the main thread; the connection code calls from worker threads. A toast is never worth a crash. */
+    private fun onMain(block: () -> Unit) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            try { block() } catch (_: Exception) { }
         }
     }
 
