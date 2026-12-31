@@ -64,7 +64,22 @@ class CarApp : com.andrerinas.openheadunit.App() {
         Link.start(this)
     }
 
+    /** Car off: tell the built-in Android Auto to disconnect and stop, so it does not keep trying to reconnect. */
+    @Suppress("DEPRECATION")
+    private fun stopHeadunit() {
+        try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val running = am.getRunningServices(200).any { it.service.className == "com.andrerinas.openheadunit.aap.AapService" }
+            if (running) {
+                val i = Intent(this, com.andrerinas.openheadunit.aap.AapService::class.java)
+                i.action = com.andrerinas.openheadunit.aap.AapService.ACTION_STOP_SERVICE
+                startService(i)
+            }
+        } catch (e: Throwable) { /* nothing to stop */ }
+    }
+
     private fun closeApp() {
+        stopHeadunit()
         Obd.disconnect()
         Gps.stop()
         OverlayService.suppressed = true
