@@ -17,7 +17,7 @@ import android.view.View
 import android.view.WindowManager
 
 /** Watches the phone's USB/power link to the head unit, so Car Home can shut itself down when the car is switched off. */
-class CarApp : Application() {
+class CarApp : com.andrerinas.openheadunit.App() {
     companion object {
         val acts = ArrayList<Activity>()
         var sleeper: Activity? = null
