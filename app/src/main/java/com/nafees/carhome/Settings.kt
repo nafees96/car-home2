@@ -90,15 +90,15 @@ class SettingsActivity : BaseActivity() {
         option(col, "Floating app bar over other apps", "overlay_bar", "off", listOf("off" to "Off", "on" to "On"))
         option(col, "Video: pause while driving", "video_lock", "on", listOf("on" to "On", "off" to "Off"))
         action(col, "Allow \"display over other apps\"" + (if (OverlayService.canDraw(this)) "  \u2713" else "")) { OverlayService.askPermission(this) }
-        option(col, "S25 link (Car Home Link app)", "link_on", "on", listOf("on" to "On", "off" to "Off"))
-        action(col, "S25 hotspot address (leave empty = automatic)") {
+        option(col, "Phone link (Car Home Link app)", "link_on", "on", listOf("on" to "On", "off" to "Off"))
+        action(col, "Phone hotspot address (leave empty = automatic)") {
             val et = android.widget.EditText(this)
             et.setText(Prefs.get(this).getString("link_ip", ""))
-            android.app.AlertDialog.Builder(this).setTitle("S25 address, e.g. 192.168.43.1").setView(et)
+            android.app.AlertDialog.Builder(this).setTitle("Phone address, e.g. 192.168.43.1").setView(et)
                 .setPositiveButton("Save") { _, _ -> Prefs.get(this).edit().putString("link_ip", et.text.toString().trim()).apply() }
                 .setNegativeButton("Cancel", null).show()
         }
-        option(col, "Show S25 notifications on screen", "link_banner", "on", listOf("on" to "On", "off" to "Off"))
+        option(col, "Show phone notifications on screen", "link_banner", "on", listOf("on" to "On", "off" to "Off"))
         option(col, "Voice directions in Map", "nav_voice", "on", listOf("on" to "On", "off" to "Off"))
         option(col, "Open Headunit Reloaded when the car starts", "auto_hr_s", "on", listOf("on" to "On", "off" to "Off"))
         option(col, "Close Car Home when the car turns off", "close_off_s", "on", listOf("on" to "On", "off" to "Off"))

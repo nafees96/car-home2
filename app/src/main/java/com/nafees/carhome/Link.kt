@@ -73,7 +73,7 @@ object Link {
                 if (!Prefs.get(app).getBoolean("link_on", true)) { status = "Switched off"; sleep(4000); continue }
                 val host = gateway(app)
                 if (host == null) { status = "Wi-Fi not connected"; sleep(5000); continue }
-                status = "Looking for the S25 at $host\u2026"
+                status = "Looking for your phone at $host\u2026"
                 try {
                     val s = Socket()
                     s.connect(InetSocketAddress(host, 8765), 3000)
@@ -81,14 +81,14 @@ object Link {
                     val rd = BufferedReader(InputStreamReader(s.getInputStream(), "UTF-8"))
                     out = PrintWriter(s.getOutputStream(), true)
                     connected = true
-                    status = "Connected to the S25"
+                    status = "Connected to your phone"
                     while (running) {
                         val line = rd.readLine() ?: break
                         try { handle(JSONObject(line)) } catch (e: Exception) { /* bad line, skip */ }
                     }
                     s.close()
                 } catch (e: Exception) {
-                    status = "S25 link not found at $host (is Car Home Link open on the S25?)"
+                    status = "Phone link not found at $host (is Car Home Link open on your phone?)"
                 }
                 connected = false
                 out = null
@@ -142,7 +142,7 @@ object Link {
 
 /** Everything from the S25: link status, calls and the notification list. */
 class S25Activity : BaseActivity() {
-    override val screenTitle = "Your S25"
+    override val screenTitle = "Your phone"
     private lateinit var statusTv: TextView
     private lateinit var callRow: LinearLayout
     private lateinit var list: LinearLayout
@@ -177,7 +177,7 @@ class S25Activity : BaseActivity() {
         aa.setTextColor(pal.text)
         aa.background = pressable(pal.card, pal.accent, 14)
         left.addView(aa, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).also { it.topMargin = dp(8) })
-        val help = label("Install \"Car Home Link\" on the S25, turn on its notification access, switch on the hotspot and connect the Mate to it.", 12f, pal.sub)
+        val help = label("Install \"Car Home Link\" on your phone, turn on its notification access, switch on the hotspot and connect the Mate to it.", 12f, pal.sub)
         help.setPadding(dp(4), dp(10), dp(4), 0)
         left.addView(help)
         root.addView(left, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 0.8f).also { it.setMargins(dp(4), dp(4), dp(4), dp(4)) })
@@ -192,7 +192,7 @@ class S25Activity : BaseActivity() {
     private val tick = object : Runnable {
         override fun run() {
             statusTv.text = if (Link.connected)
-                "\u25CF Connected to ${Link.name.ifBlank { "S25" }}\n" + (if (Link.battery >= 0) "Battery ${Link.battery}%" + (if (Link.charging) "  \u26A1" else "") else "")
+                "\u25CF Connected to your phone\n" + (if (Link.battery >= 0) "Battery ${Link.battery}%" + (if (Link.charging) "  \u26A1" else "") else "")
             else "\u25CB " + Link.status
             callRow.visibility = if (Link.ringing) View.VISIBLE else View.GONE
             val notes = Link.noteList()

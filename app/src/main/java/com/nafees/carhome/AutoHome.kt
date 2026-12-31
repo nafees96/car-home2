@@ -131,6 +131,8 @@ class AutoHomeActivity : NavActivity() {
         noteText.ellipsize = android.text.TextUtils.TruncateAt.END
         clockBig = label("", 34f, pal.text, true)
         weatherTv = label("", 14f, pal.sub)
+        weatherTv.includeFontPadding = false
+        weatherTv.gravity = Gravity.CENTER_VERTICAL
         noteBtns = LinearLayout(this)
         noteBtns.orientation = LinearLayout.HORIZONTAL
         noteBtns.gravity = Gravity.CENTER_VERTICAL
@@ -479,7 +481,7 @@ class AutoHomeActivity : NavActivity() {
             hideInfo(View.VISIBLE)
             clockBig.visibility = View.GONE; weatherTv.visibility = View.GONE
             noteApp.text = "INCOMING CALL"
-            noteTitle.text = "Call on your S25"
+            noteTitle.text = "Call on your phone"
             noteText.text = ""
             btn("Answer", 0xFF1DB954.toInt(), 0xFF0B0F14.toInt(), 100) { Link.send("answer") }
             btn("Decline", 0xFFD93A3A.toInt(), 0xFFFFFFFF.toInt(), 100) { Link.send("reject") }
@@ -573,6 +575,7 @@ class AutoHomeActivity : NavActivity() {
         }
         shownNote = ""
         ui.post(tick)
+        OverlayService.suppressed = false
         OverlayService.sync(this)
         Obd.autoConnect(this)
         if (System.currentTimeMillis() - Weather.updatedAt(this) > 30 * 60 * 1000L) Weather.fetch(this) { }

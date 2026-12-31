@@ -320,7 +320,7 @@ object Widgets {
         WDef("road", "Lane view (moves with speed)", listOf(Pair(2, 2), Pair(2, 1), Pair(1, 2))),
         WDef("aclock", "Analog clock", g),
         WDef("battery", "Phone battery", g),
-        WDef("s25", "Your S25 (notifications)", listOf(Pair(2, 1), Pair(2, 2), Pair(1, 1))),
+        WDef("s25", "Your phone (notifications)", listOf(Pair(2, 1), Pair(2, 2), Pair(1, 1))),
         WDef("controls", "Volume & brightness", listOf(Pair(2, 1), Pair(4, 1), Pair(2, 2))),
         WDef("map", "Map & search", listOf(Pair(1, 1), Pair(2, 1)))
     )
@@ -454,9 +454,9 @@ object Widgets {
                 WView(card) {
                     if (Link.connected) {
                         val n = Link.noteList().firstOrNull()
-                        tv.text = "S25  \u25CF  " + (if (Link.battery >= 0) "${Link.battery}%" + (if (Link.charging) " \u26A1" else "") else "") +
+                        tv.text = "Phone  \u25CF  " + (if (Link.battery >= 0) "${Link.battery}%" + (if (Link.charging) " \u26A1" else "") else "") +
                             (if (Link.ringing) "\n\uD83D\uDCDE Incoming call" else if (n != null) "\n" + n.app + ": " + (if (n.title.isNotBlank()) n.title else n.text) else "\nNo new notifications")
-                    } else tv.text = "S25 link\n" + Link.status
+                    } else tv.text = "Phone link\n" + Link.status
                 }
             }
             "controls" -> {
@@ -544,6 +544,8 @@ object Widgets {
                 val tt = a.label("", 18f, pal.text, true)
                 ic.gravity = Gravity.CENTER
                 tt.gravity = Gravity.CENTER
+                ic.includeFontPadding = false
+                tt.includeFontPadding = false
                 col.addView(ic)
                 col.addView(tt)
                 card.addView(col, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))

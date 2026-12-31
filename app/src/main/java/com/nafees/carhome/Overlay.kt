@@ -26,11 +26,13 @@ import android.widget.TextView
 class OverlayService : Service() {
     companion object {
         @Volatile var homeVisible = false
+        /** Set when the car is switched off / the app is closed, so nothing brings the bar back until Car Home is opened again. */
+        @Volatile var suppressed = false
 
         fun canDraw(c: Context): Boolean = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(c)
 
         fun sync(c: Context) {
-            val want = Prefs.get(c).getString("overlay_bar", "off") == "on" && canDraw(c)
+            val want = !suppressed && Prefs.get(c).getString("overlay_bar", "off") == "on" && canDraw(c)
             val i = Intent(c, OverlayService::class.java)
             if (want) {
                 if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
@@ -51,6 +53,9 @@ class OverlayService : Service() {
     private lateinit var nextIc: IconView
     private lateinit var title: TextView
     private var pal: Palette? = null
+    private var collapsed = false
+    private var winLp: WindowManager.LayoutParams? = null
+    private lateinit var minBtn: TextView
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -85,6 +90,13 @@ class OverlayService : Service() {
             b.addView(v, LinearLayout.LayoutParams(dp(44), dp(40)))
             return v
         }
+        minBtn = TextView(this)
+        minBtn.text = "\u2304"
+        minBtn.textSize = 22f
+        minBtn.gravity = Gravity.CENTER
+        minBtn.setTextColor(p.sub)
+        minBtn.setOnClickListener { setCollapsed(!collapsed) }
+        b.addView(minBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
         ic("home") {
             val i = Intent(this, HomeActivity::class.java)
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -120,9 +132,25 @@ class OverlayService : Service() {
             PixelFormat.TRANSLUCENT
         )
         lp.gravity = Gravity.BOTTOM
+        winLp = lp
         try { wm.addView(b, lp) } catch (e: Exception) { stopSelf(); return }
         bar = b
+        if (Prefs.get(this).getBoolean("overlay_min", false)) setCollapsed(true)
         h.post(tick)
+    }
+
+    /** Shrinks the bar to one small handle in the corner, or opens it again. */
+    private fun setCollapsed(on: Boolean) {
+        val b = bar ?: return
+        val lp = winLp ?: return
+        collapsed = on
+        Prefs.get(this).edit().putBoolean("overlay_min", on).apply()
+        for (i in 0 until b.childCount) { val v = b.getChildAt(i); if (v !== minBtn) v.visibility = if (on) View.GONE else View.VISIBLE }
+        minBtn.text = if (on) "\u2303" else "\u2304"
+        lp.width = if (on) WindowManager.LayoutParams.WRAP_CONTENT else WindowManager.LayoutParams.MATCH_PARENT
+        lp.gravity = if (on) (Gravity.BOTTOM or Gravity.START) else Gravity.BOTTOM
+        try { (getSystemService(Context.WINDOW_SERVICE) as WindowManager).updateViewLayout(b, lp) } catch (e: Exception) { }
+        appsKey = ""
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
@@ -132,6 +160,7 @@ class OverlayService : Service() {
             val b = bar ?: return
             // the bar is hidden while Car Home itself is in front (it has its own bar)
             b.visibility = if (homeVisible) View.GONE else View.VISIBLE
+            if (collapsed) { h.postDelayed(this, 1500); return }
             val live = NowPlaying.active(this@OverlayService)
             val v = if (live) View.VISIBLE else View.GONE
             prevIc.visibility = v; playIc.visibility = v; nextIc.visibility = v; title.visibility = v
@@ -157,7 +186,7 @@ class OverlayService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
 
     override fun onDestroy() {
         h.removeCallbacksAndMessages(null)

@@ -288,7 +288,7 @@ class MediaActivity : BaseActivity() {
             if (NowPlaying.active(c)) {
                 title.text = NowPlaying.title(c) ?: "Playing"
                 artist.text = NowPlaying.artist(c) ?: ""
-                source.text = if (showLyrics) ((NowPlaying.title(c) ?: "") + "  \u2022  " + (NowPlaying.artist(c) ?: "")) else if (NowPlaying.remote(c)) "PLAYING FROM YOUR S25" else "NOW PLAYING"
+                source.text = if (showLyrics) ((NowPlaying.title(c) ?: "") + "  \u2022  " + (NowPlaying.artist(c) ?: "")) else if (NowPlaying.remote(c)) "PLAYING FROM YOUR PHONE" else "NOW PLAYING"
                 if (showLyrics) updateLyrics(c)
                 hint.text = ""
                 playIcon.set(if (NowPlaying.playing(c)) "pause" else "play")
@@ -310,7 +310,7 @@ class MediaActivity : BaseActivity() {
                 artist.text = ""
                 source.text = ""
                 playIcon.set("play")
-                hint.text = if (notificationAccessOn()) "Start a song in your music app, or from the S25" else "Allow notification access for Car Home (Settings) so song titles and cover art show here"
+                hint.text = if (notificationAccessOn()) "Start a song in your music app, or from your phone" else "Allow notification access for Car Home (Settings) so song titles and cover art show here"
                 if (lastArt != null) { lastArt = null; artView.setImageDrawable(null) }
                 note.visibility = View.VISIBLE
                 seek.progress = 0; posTv.text = "0:00"; durTv.text = "0:00"; trackLen = 0L

@@ -166,11 +166,13 @@ class WeatherActivity : BaseActivity() {
             top.orientation = LinearLayout.HORIZONTAL
             top.gravity = Gravity.CENTER_VERTICAL
             val ic = label(Weather.icon(code), 64f, pal.text)
+            ic.includeFontPadding = false
+            ic.gravity = Gravity.CENTER
             top.addView(ic)
             val col = LinearLayout(this)
             col.orientation = LinearLayout.VERTICAL
             col.setPadding(dp(16), 0, 0, 0)
-            col.addView(label("${Math.round(cur.getDouble("temperature_2m"))}\u00B0C", 52f, pal.text, true))
+            col.addView(label("${Math.round(cur.getDouble("temperature_2m"))}\u00B0C", 52f, pal.text, true).also { it.includeFontPadding = false })
             col.addView(label("${Weather.text(code)}   \u2022   wind ${Math.round(cur.getDouble("wind_speed_10m"))} km/h", 18f, pal.sub))
             top.addView(col)
             content.addView(top, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.2f))
@@ -192,7 +194,7 @@ class WeatherActivity : BaseActivity() {
                 val d = parse.parse(days.getString(i))
                 val name = if (i == 0) "Today" else if (d != null) show.format(d) else days.getString(i)
                 card.addView(label(name, 16f, pal.sub))
-                card.addView(label(Weather.icon(codes.getInt(i)), 34f, pal.text))
+                card.addView(label(Weather.icon(codes.getInt(i)), 34f, pal.text).also { it.includeFontPadding = false; it.gravity = Gravity.CENTER })
                 card.addView(label("${Math.round(hi.getDouble(i))}\u00B0 / ${Math.round(lo.getDouble(i))}\u00B0", 17f, pal.text, true))
                 val lp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
                 lp.setMargins(dp(4), dp(4), dp(4), dp(4))

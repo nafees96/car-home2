@@ -67,6 +67,7 @@ class CarApp : com.andrerinas.openheadunit.App() {
     private fun closeApp() {
         Obd.disconnect()
         Gps.stop()
+        OverlayService.suppressed = true
         stopService(Intent(this, OverlayService::class.java))
         // black screen first: it covers Headunit Reloaded and lets the phone's normal screen timeout put it to sleep
         val i = Intent(this, SleepActivity::class.java)

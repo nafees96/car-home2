@@ -193,6 +193,7 @@ class MainActivity : BaseActivity() {
         }
         enableEdgeToEdge()
         setContentView(R.layout.activity_main)
+        addCarHomeButton()
         if (Build.VERSION.SDK_INT >= 26) {
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -1911,5 +1912,31 @@ class MainActivity : BaseActivity() {
         @Volatile var isForeground: Boolean = false
 
         const val ACTION_RECREATE_MAIN = "com.andrerinas.openheadunit.ACTION_RECREATE_MAIN"
+    }
+
+    /** Car Home addition: a button that goes back to the Car Home screen. */
+    private fun addCarHomeButton() {
+        try {
+            val d = resources.displayMetrics.density
+            val b = TextView(this)
+            b.text = "\u2302  Car Home"
+            b.textSize = 15f
+            b.setTextColor(0xFFFFFFFF.toInt())
+            b.gravity = android.view.Gravity.CENTER
+            b.setPadding((16 * d).toInt(), 0, (16 * d).toInt(), 0)
+            val bg = android.graphics.drawable.GradientDrawable()
+            bg.setColor(0xCC1E2530.toInt())
+            bg.cornerRadius = 22 * d
+            b.background = bg
+            b.elevation = 8 * d
+            b.setOnClickListener {
+                val i = Intent().setClassName(packageName, "com.nafees.carhome.HomeActivity")
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                try { startActivity(i) } catch (e: Exception) { }
+            }
+            val lp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, (44 * d).toInt(), android.view.Gravity.TOP or android.view.Gravity.END)
+            lp.setMargins(0, (10 * d).toInt(), (12 * d).toInt(), 0)
+            addContentView(b, lp)
+        } catch (e: Exception) { }
     }
 }
