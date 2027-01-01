@@ -56,6 +56,11 @@ class VideoActivity : BaseActivity() {
         yt.background = roundBg(pal.card, 18)
         yt.setOnClickListener { if (isInstalled("com.google.android.youtube")) launchPackage("com.google.android.youtube") else openUrl("https://m.youtube.com") }
         top.addView(yt)
+        val side = label("YouTube beside", 14f, pal.text, true)
+        side.setPadding(dp(14), dp(7), dp(14), dp(7))
+        side.background = roundBg(pal.card, 18)
+        side.setOnClickListener { youtubeBeside() }
+        top.addView(side, LinearLayout.LayoutParams(-2, -2).also { it.leftMargin = dp(8) })
         val link = label("Open link", 14f, pal.text, true)
         link.setPadding(dp(14), dp(7), dp(14), dp(7))
         link.background = roundBg(pal.card, 18)
@@ -209,6 +214,18 @@ class VideoActivity : BaseActivity() {
         try { vv?.stopPlayback() } catch (e: Exception) { }
         vv = null
         root.setBackgroundColor(0)
+    }
+
+    /** Opens YouTube in the other half of a split screen so it keeps playing while Android Auto or the map is on the first half. */
+    private fun youtubeBeside() {
+        val pkg = "com.google.android.youtube"
+        if (!isInMultiWindowMode) {
+            toast("Split the screen first: open Recents, tap this app's icon, choose Split screen. Then tap this again.")
+            return
+        }
+        val i = packageManager.getLaunchIntentForPackage(pkg) ?: Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://m.youtube.com"))
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        try { startActivity(i) } catch (e: Exception) { toast("Could not open YouTube") }
     }
 
     override fun onPause() { super.onPause(); try { vv?.pause() } catch (e: Exception) { } }
