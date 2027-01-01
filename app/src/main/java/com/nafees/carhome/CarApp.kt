@@ -81,6 +81,7 @@ class CarApp : com.andrerinas.openheadunit.App() {
 
     private fun closeApp() {
         stopHeadunit()
+        AudioRelay.stop(this)
         Obd.disconnect()
         Gps.stop()
         OverlayService.suppressed = true

@@ -323,6 +323,10 @@ class MenuActivity : BaseActivity() {
             Entry("\uD83E\uDDED", "Map & search", "own map, voice guidance") { open(NavActivity::class.java) },
             Entry("\uD83D\uDDFA\uFE0F", "Waze / Maps", "full apps") { navigate() },
             Entry("\uD83D\uDCF2", "Your phone", "notifications, calls") { open(S25Activity::class.java) },
+            Entry("\uD83D\uDD0A", "Sound to phone", "play this phone\u2019s sound via your other phone") {
+                if (AudioRelay.active) { AudioRelay.stop(this); toast("Stopped sending sound") }
+                else startActivity(Intent(this, AudioRelayAskActivity::class.java))
+            },
             Entry("\uD83D\uDD27", "Car data", "OBD2 live") { open(ObdActivity::class.java) },
             Entry("\uD83E\uDDE9", "Apps", "hold to pin") { open(AppsActivity::class.java) },
             Entry("\uD83D\uDCF1", "Android Auto", "Headunit Reloaded") { projection() },

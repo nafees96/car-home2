@@ -90,7 +90,47 @@ class LinkListener : NotificationListenerService() {
 
     // ---- server -------------------------------------------------------------------------------
 
+    /** Plays sound sent by Car Home on the other phone, so it leaves through this phone's Bluetooth. */
+    private fun startAudioServer() {
+        Thread {
+            try {
+                val ss = ServerSocket(8766)
+                while (!ss.isClosed) {
+                    val s = ss.accept()
+                    Thread { playStream(s) }.start()
+                }
+            } catch (e: Exception) { /* stopped */ }
+        }.start()
+    }
+
+    private fun playStream(s: Socket) {
+        var track: android.media.AudioTrack? = null
+        try {
+            val i = java.io.DataInputStream(s.getInputStream())
+            val rate = i.readInt()
+            val ch = if (i.readInt() == 1) android.media.AudioFormat.CHANNEL_OUT_MONO else android.media.AudioFormat.CHANNEL_OUT_STEREO
+            val min = android.media.AudioTrack.getMinBufferSize(rate, ch, android.media.AudioFormat.ENCODING_PCM_16BIT)
+            track = android.media.AudioTrack.Builder()
+                .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                .setAudioFormat(android.media.AudioFormat.Builder().setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(ch).build())
+                .setBufferSizeInBytes(min * 4)
+                .build()
+            track.play()
+            val buf = ByteArray(4096)
+            while (true) {
+                val n = i.read(buf)
+                if (n < 0) break
+                // if we fall far behind, drop the backlog instead of drifting out of step
+                if (s.getInputStream().available() > 64 * 1024) { i.skip(s.getInputStream().available().toLong()); continue }
+                track.write(buf, 0, n)
+            }
+        } catch (e: Exception) { /* stream ended */ }
+        try { track?.stop(); track?.release() } catch (e: Exception) { /* ignore */ }
+        try { s.close() } catch (e: Exception) { /* ignore */ }
+    }
+
     private fun startServer() {
+        startAudioServer()
         Thread {
             try {
                 val ss = ServerSocket(8765)
