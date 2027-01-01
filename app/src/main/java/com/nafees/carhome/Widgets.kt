@@ -325,7 +325,7 @@ object Widgets {
         WDef("map", "Map & search", listOf(Pair(1, 1), Pair(2, 1)))
     )
 
-    const val DEFAULT_LAYOUT = "speed:2x2,clock:2x1,music:2x1,rpm:2x2,trip:2x1,engine:2x1,weather:2x1,aa:1x1,nav:1x1,obd:1x1,apps:4x1"
+    const val DEFAULT_LAYOUT = "speed:2x2,clock:2x1,music:2x1,rpm:2x2,trip:2x1,engine:2x1,weather:2x1,aa:1x1,nav:1x1,apps:4x1,obd:2x1,map:2x1"
 
     class Item(var id: String, var w: Int, var h: Int)
 
@@ -350,6 +350,20 @@ object Widgets {
     fun save(c: Context, items: List<Item>) {
         Prefs.get(c).edit().putString("layout", items.joinToString(",") { "${it.id}:${it.w}x${it.h}" }).apply()
     }
+
+    /** Reorders widgets so every page is filled without holes: big ones first, small ones fill the gaps. */
+    fun tidy(items: List<Item>): MutableList<Item> {
+        val sorted = items.sortedByDescending { it.w.coerceIn(1, 4) * it.h.coerceIn(1, 2) }
+        val out = ArrayList<Item>()
+        for (page in pages(sorted)) {
+            for (t in page.sortedWith(compareBy({ it.second }, { it.third }))) out.add(t.first)
+        }
+        return out
+    }
+
+    /** How many empty cells each page has, for the edit screen. */
+    fun emptyCells(items: List<Item>): List<Int> =
+        pages(items).map { p -> 8 - p.sumOf { it.first.w.coerceIn(1, 4) * it.first.h.coerceIn(1, 2) } }
 
     /** Fills pages of 4 columns x 2 rows, first free spot wins. */
     fun pages(items: List<Item>): List<List<Triple<Item, Int, Int>>> {
@@ -683,6 +697,7 @@ class WidgetEditActivity : BaseActivity() {
         val bottom = LinearLayout(this)
         bottom.orientation = LinearLayout.HORIZONTAL
         bottom.addView(btn("+ Add widget") { addDialog() }, lpw())
+        bottom.addView(btn("Tidy up") { items = Widgets.tidy(items); Widgets.save(this, items); render(); toast("Widgets rearranged to fill every page") }, lpw())
         bottom.addView(btn("Reset to default") { Prefs.get(this).edit().remove("layout").apply(); items = Widgets.load(this); render() }, lpw())
         root.addView(bottom, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(50)))
         render()
@@ -728,6 +743,9 @@ class WidgetEditActivity : BaseActivity() {
             lp.setMargins(0, dp(3), 0, dp(3))
             list.addView(row, lp)
         }
+        val gaps = Widgets.emptyCells(items)
+        val gapTxt = gaps.withIndex().filter { it.value > 0 }.joinToString("   ") { "Page ${it.index + 1}: ${it.value} empty" }
+        if (gapTxt.isNotEmpty()) list.addView(label("Gaps:  $gapTxt   (tap Tidy up to close them)", 13f, pal.accent, true))
         list.addView(label("Widgets fill each page left to right, top to bottom (4 columns, 2 rows). Swipe the home screen for more pages.", 12f, pal.sub))
     }
 
