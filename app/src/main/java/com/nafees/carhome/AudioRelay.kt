@@ -81,6 +81,7 @@ class AudioRelayService : Service() {
         if (data == null) { stopSelf(); return START_NOT_STICKY }
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val p = mpm.getMediaProjection(i.getIntExtra("code", Activity.RESULT_OK), data)
+        if (p == null) { stopSelf(); return START_NOT_STICKY }
         proj = p
         run = true
         AudioRelay.active = true
