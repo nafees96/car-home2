@@ -33,7 +33,7 @@
         </intent>
     </queries>
 
-    <application tools:replace="android:allowBackup,android:icon,android:label,android:theme"
+    <application android:usesCleartextTraffic="true" tools:replace="android:allowBackup,android:icon,android:label,android:theme"
         android:name=".CarApp"
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
