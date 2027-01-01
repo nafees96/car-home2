@@ -1579,6 +1579,7 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         ) {
             coveredByOtherApp = true
         }
+        if (com.andrerinas.openheadunit.HuBridge.keepVideo) return
         if (!DecoderCoverPolicy.shouldReleaseOnCover(App.isPiPActive, isChangingConfigurations)) return
         watchdogHandler.removeCallbacks(releaseDecoderAfterCoverRunnable)
         watchdogHandler.postDelayed(releaseDecoderAfterCoverRunnable, DecoderCoverPolicy.KEEP_DECODER_MS)
@@ -2938,7 +2939,9 @@ class AapProjectionActivity : SurfaceActivity(), IProjectionView.Callbacks, Vide
         AppLog.i("SurfaceCallback: onSurfaceDestroyed. Surface: $surface")
         isSurfaceSet = false
         val nowMs = SystemClock.elapsedRealtime()
-        if (VideoFocusReleasePolicy.shouldReleaseOnSurfaceLost(
+        if (com.andrerinas.openheadunit.HuBridge.keepVideo && commManager.isConnected && !(isFinishing || isChangingConfigurations)) {
+            AppLog.i("AapProjectionActivity: keep-video is on, holding video focus while covered")
+        } else if (VideoFocusReleasePolicy.shouldReleaseOnSurfaceLost(
                 coverFollowsTouch = VideoFocusReleasePolicy.coverFollowsTouch(lastProjectionTouchMs, nowMs),
                 sessionConnected = commManager.isConnected,
                 activityEnding = isFinishing || isChangingConfigurations,

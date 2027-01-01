@@ -84,6 +84,7 @@ class SettingsActivity : BaseActivity() {
         action(col, "Customize home screen widgets") { startActivity(Intent(this, WidgetEditActivity::class.java)) }
         option(col, "Speed alert (turns red)", "speed_alert", "0", listOf("0" to "Off", "60" to "60", "80" to "80", "100" to "100", "120" to "120", "140" to "140"))
         option(col, "Auto-start Android Auto", "aa_autostart", "on", listOf("on" to "On", "off" to "Off"))
+        option(col, "Keep Android Auto video playing when covered (for YouTube in Android Auto)", "aa_keepvideo", "on", listOf("on" to "On", "off" to "Off"))
         option(col, "Android Auto over USB cable (keep Off when the USB port goes to the car)", "hu_usb", "off", listOf("off" to "Off", "on" to "On"))
         option(col, "Map on home screen", "map_app", "builtin", listOf("builtin" to "Built-in map", "waze" to "Waze", "google" to "Google Maps", "auto" to "Android Auto / CarPlay"))
         option(col, "Android Auto picture inside the widget", "hu_embed", "on", listOf("on" to "On", "off" to "Full screen"))

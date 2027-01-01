@@ -842,6 +842,7 @@ object AaAuto {
     }
 
     fun sync(c: Context) {
+        com.andrerinas.openheadunit.HuBridge.keepVideo = Prefs.get(c).getString("aa_keepvideo", "on") == "on"
         applyUsb(c)
         try {
             val s = com.andrerinas.openheadunit.utils.Settings(c)
