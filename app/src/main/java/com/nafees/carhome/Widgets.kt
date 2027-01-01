@@ -315,6 +315,7 @@ object Widgets {
         WDef("aa", "Android Auto", listOf(Pair(1, 1), Pair(2, 1))),
         WDef("nav", "Navigate", listOf(Pair(1, 1), Pair(2, 1))),
         WDef("obd", "Car data", listOf(Pair(1, 1), Pair(2, 1))),
+        WDef("switches", "Switches (lights, geyser, TV)", listOf(Pair(4, 1), Pair(2, 1), Pair(2, 2))),
         WDef("compass", "Compass & altitude", g),
         WDef("eq", "Music equalizer", listOf(Pair(2, 1), Pair(4, 1), Pair(1, 1))),
         WDef("road", "Lane view (moves with speed)", listOf(Pair(2, 2), Pair(2, 1), Pair(1, 2))),
@@ -668,6 +669,7 @@ object Widgets {
             }
             "aa" -> shortcut(a, pal, "\uD83D\uDCF1", "Android Auto", "Headunit Reloaded") { a.projection() }
             "nav" -> shortcut(a, pal, "\uD83D\uDDFA\uFE0F", "Navigate", "Waze / Maps") { a.navigate() }
+            "switches" -> WView(Switches.view(a, pal)) {}
             "obd" -> shortcut(a, pal, "\uD83D\uDD27", "Car data", "OBD2") { a.open(ObdActivity::class.java) }
             else -> WView(card(a, pal)) {}
         }
