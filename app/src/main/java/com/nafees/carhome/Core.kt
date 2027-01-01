@@ -842,6 +842,7 @@ object AaAuto {
     }
 
     fun sync(c: Context) {
+        try { Settings(c).dpiPixelDensity = Prefs.get(c).getString("aa_dpi", "200")?.toIntOrNull() ?: 200 } catch (e: Exception) { /* keep old size */ }
         com.andrerinas.openheadunit.HuBridge.keepVideo = Prefs.get(c).getString("aa_keepvideo", "on") == "on"
         applyUsb(c)
         try {
