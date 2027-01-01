@@ -365,8 +365,13 @@ class AutoHomeActivity : NavActivity() {
         embedded = false
     }
 
+    private var autoExpanded = false
+
     private fun updateHu() {
         huStatus?.text = huState()
+        // give the phone picture the whole screen while it is connected, put the panels back afterwards
+        if (embedded && !expanded && !autoExpanded) { expanded = true; autoExpanded = true; applyExpanded() }
+        else if (!embedded && autoExpanded) { expanded = false; autoExpanded = false; applyExpanded() }
         if (embedded) {
             val act = try { lam?.getActivity("hu") } catch (e: Throwable) { null }
             if (act == null || act.isFinishing) closeHu()
@@ -433,7 +438,7 @@ class AutoHomeActivity : NavActivity() {
         expandBtn.background = roundBg(panel(), 22)
         expandBtn.elevation = dp(6).toFloat()
         expandBtn.setOnClickListener {
-            if (builtProvider == "builtin" || builtProvider == "auto") { expanded = !expanded; applyExpanded() } else openExternal()
+            if (builtProvider == "builtin" || builtProvider == "auto") { expanded = !expanded; autoExpanded = false; applyExpanded() } else openExternal()
         }
         expandBtn.pressScale()
         tools.addView(expandBtn, LinearLayout.LayoutParams(dp(44), dp(44)))

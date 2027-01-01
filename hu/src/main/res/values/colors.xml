@@ -18,7 +18,7 @@
     <color name="setting_background_color">#F0F0F0</color>
     <!-- The app's accent: Material's blue primary, the family of the background gradient.
          Constant across day and night: it sits under white text on buttons and dialogs. -->
-    <color name="brand_primary">#415F91</color>
+    <color name="brand_primary">#0B79D0</color>
     <color name="onb_audio_card">#EEF5F3</color>
     <color name="onb_audio_option">#F6FAF9</color>
     <color name="onb_audio_option_selected">#FFFFFF</color>
