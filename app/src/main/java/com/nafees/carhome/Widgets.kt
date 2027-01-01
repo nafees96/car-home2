@@ -621,7 +621,8 @@ object Widgets {
                     tv.text = if (Obd.connected()) {
                         "Coolant   " + (if (Obd.coolant > -100) "${Obd.coolant}\u00B0C" else "--") +
                             "\nBattery   " + (if (Obd.volts.isNotEmpty()) Obd.volts else "--") +
-                            "\nLoad       " + (if (Obd.load >= 0) "${Obd.load}%" else "--")
+                            "\nLoad       " + (if (Obd.load >= 0) "${Obd.load}%" else "--")+
+                            (if (Obd.lPer100() >= 0f) "\nUsing      " + String.format("%.1f", Obd.lPer100()) + " L/100" else "")
                     } else "ENGINE\nNot connected\n(tap to connect)"
                 }
             }
