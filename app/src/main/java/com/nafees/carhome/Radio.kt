@@ -5,24 +5,38 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.net.Uri
+import android.os.PowerManager
+import java.net.HttpURLConnection
+import java.net.URL
 import android.view.Gravity
 import android.view.View
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Internet radio. Phones have no built-in FM tuner we can control, so streams are played here. */
+/** Internet radio. Phones have no FM tuner we can use, so stations are played from the internet.
+ *  The two presets (91.3 VOC and 94.5 Kfm) find their own live stream, remember it, and reconnect by themselves if it drops. */
 object Radio {
-    class Station(val name: String, val url: String)
+    class Station(val name: String, val url: String, val query: String = "", val freq: String = "")
 
     private var mp: MediaPlayer? = null
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private var retries = 0
+    private var gen = 0
+    private var appCtx: Context? = null
     @Volatile var current: Station? = null
     @Volatile var state = "stopped"   // stopped, loading, playing, error
+    @Volatile var note = ""
 
-    private val defaults = listOf(
+    val presets = listOf(
+        Station("Voice of the Cape", "", "voice of the cape", "91.3"),
+        Station("Kfm", "", "kfm", "94.5")
+    )
+
+    private val defaults = presets + listOf(
         Station("SomaFM Groove Salad", "https://ice1.somafm.com/groovesalad-128-mp3"),
-        Station("SomaFM Secret Agent", "https://ice1.somafm.com/secretagent-128-mp3"),
-        Station("SomaFM Defcon", "https://ice1.somafm.com/defcon-128-mp3")
+        Station("SomaFM Secret Agent", "https://ice1.somafm.com/secretagent-128-mp3")
     )
 
     fun stations(c: Context): MutableList<Station> {
@@ -30,37 +44,140 @@ object Radio {
         val out = ArrayList<Station>()
         try {
             val a = JSONArray(raw)
-            for (i in 0 until a.length()) { val o = a.getJSONObject(i); out.add(Station(o.getString("n"), o.getString("u"))) }
+            for (i in 0 until a.length()) { val o = a.getJSONObject(i); out.add(Station(o.getString("n"), o.optString("u"), o.optString("q"), o.optString("f"))) }
         } catch (e: Exception) { return defaults.toMutableList() }
+        for ((i, p) in presets.withIndex()) if (out.none { it.query == p.query }) out.add(i.coerceAtMost(out.size), p)
         return out
     }
 
     fun save(c: Context, l: List<Station>) {
         val a = JSONArray()
-        for (s in l) a.put(JSONObject().put("n", s.name).put("u", s.url))
+        for (s in l) a.put(JSONObject().put("n", s.name).put("u", s.url).put("q", s.query).put("f", s.freq))
         Prefs.get(c).edit().putString("radio_list", a.toString()).apply()
     }
 
-    fun play(s: Station) {
-        stop()
+    /** Looks the live stream up in the open Radio Browser directory (Cape Town stations first). */
+    private fun lookup(q: String, freq: String): String? {
+        val key = Uri.encode(q)
+        for (host in listOf("de1", "nl1", "at1", "fi1")) {
+            try {
+                val u = URL("https://$host.api.radio-browser.info/json/stations/search?name=$key&country=South%20Africa&hidebroken=true&order=clickcount&reverse=true&limit=25")
+                val h = u.openConnection() as HttpURLConnection
+                h.connectTimeout = 5000; h.readTimeout = 7000
+                h.setRequestProperty("User-Agent", "CarHome/1.0")
+                val text = h.inputStream.bufferedReader().readText()
+                h.disconnect()
+                val arr = JSONArray(text)
+                var best: String? = null
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val nm = o.optString("name").lowercase()
+                    val url = o.optString("url_resolved").ifBlank { o.optString("url") }
+                    if (!url.startsWith("http") || o.optInt("lastcheckok", 1) != 1) continue
+                    val nameOk = nm.contains(q)
+                    if (!nameOk) continue
+                    if (nm.contains(freq) || best == null) best = url
+                    if (nm.contains(freq)) break
+                }
+                if (best != null) return best
+            } catch (e: Exception) { /* try the next server */ }
+        }
+        return null
+    }
+
+    fun play(c: Context, s: Station) {
+        appCtx = c.applicationContext
+        stopPlayer()
+        gen++
         current = s
+        retries = 0
         state = "loading"
+        note = ""
         try {
-            val p = MediaPlayer()
-            p.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).setUsage(AudioAttributes.USAGE_MEDIA).build())
-            p.setDataSource(s.url)
-            p.setOnPreparedListener { it.start(); state = "playing" }
-            p.setOnErrorListener { _, _, _ -> state = "error"; true }
-            p.prepareAsync()
-            mp = p
-        } catch (e: Exception) { state = "error" }
+            val i = Intent(c, RadioService::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i)
+        } catch (e: Exception) { /* plays without the notification */ }
+        start(gen, false)
+    }
+
+    private fun resolveUrl(c: Context, s: Station, force: Boolean): String? {
+        if (s.url.isNotBlank()) return s.url
+        val pref = Prefs.get(c)
+        val k = "radio_res_" + s.query
+        if (!force) pref.getString(k, null)?.let { return it }
+        val u = lookup(s.query, s.freq)
+        if (u != null) pref.edit().putString(k, u).apply()
+        return u ?: pref.getString(k, null)
+    }
+
+    private fun start(g: Int, refresh: Boolean) {
+        val c = appCtx ?: return
+        val s = current ?: return
+        state = "loading"
+        Thread {
+            val url = resolveUrl(c, s, refresh)
+            main.post {
+                if (g != gen) return@post
+                if (url == null) { fail(g, "Could not find the stream. Check the internet") ; return@post }
+                try {
+                    val p = MediaPlayer()
+                    p.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).setUsage(AudioAttributes.USAGE_MEDIA).build())
+                    p.setWakeMode(c, PowerManager.PARTIAL_WAKE_LOCK)
+                    p.setDataSource(url)
+                    p.setOnPreparedListener { it.start(); state = "playing"; note = ""; retries = 0 }
+                    p.setOnErrorListener { _, _, _ -> fail(g, "Connection lost"); true }
+                    p.setOnCompletionListener { fail(g, "Stream ended") }
+                    p.prepareAsync()
+                    mp = p
+                } catch (e: Exception) { fail(g, "Could not play") }
+            }
+        }.start()
+    }
+
+    /** Drops the broken connection and tries again, looking the stream up afresh after the second failure. */
+    private fun fail(g: Int, why: String) {
+        if (g != gen) return
+        stopPlayer()
+        if (retries >= 8) { state = "error"; note = why + ". Tap the station to try again"; return }
+        retries++
+        state = "loading"
+        note = "$why, reconnecting ($retries)"
+        val wait = (2000L * retries).coerceAtMost(10000L)
+        main.postDelayed({ if (g == gen) start(g, retries >= 2) }, wait)
+    }
+
+    private fun stopPlayer() {
+        try { mp?.stop() } catch (e: Exception) { /* not started */ }
+        try { mp?.release() } catch (e: Exception) { /* already gone */ }
+        mp = null
     }
 
     fun stop() {
-        try { mp?.stop() } catch (e: Exception) { }
-        try { mp?.release() } catch (e: Exception) { }
-        mp = null
+        gen++
+        stopPlayer()
         state = "stopped"
+        note = ""
+        try { appCtx?.stopService(Intent(appCtx, RadioService::class.java)) } catch (e: Exception) { /* not running */ }
+    }
+}
+
+/** Keeps the radio alive in the background and shows a stop button in the notification. */
+class RadioService : android.app.Service() {
+    override fun onBind(i: Intent?): android.os.IBinder? = null
+
+    override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
+        if (i?.action == "stop") { Radio.stop(); stopSelf(); return START_NOT_STICKY }
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        if (android.os.Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(android.app.NotificationChannel("radio", "Radio", android.app.NotificationManager.IMPORTANCE_LOW))
+        val stop = android.app.PendingIntent.getService(this, 1, Intent(this, RadioService::class.java).setAction("stop"), android.app.PendingIntent.FLAG_IMMUTABLE)
+        val b = if (android.os.Build.VERSION.SDK_INT >= 26) android.app.Notification.Builder(this, "radio") else android.app.Notification.Builder(this)
+        val n = b.setContentTitle("Radio: " + (Radio.current?.let { (if (it.freq.isNotEmpty()) it.freq + " " else "") + it.name } ?: ""))
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .addAction(android.app.Notification.Action.Builder(null, "Stop", stop).build()).build()
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) startForeground(79, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) else startForeground(79, n)
+        } catch (e: Exception) { /* keep playing without it */ }
+        return START_NOT_STICKY
     }
 }
 
@@ -99,9 +216,21 @@ class RadioActivity : BaseActivity() {
         stopBtn = label("Stop", 18f, if (pal.dark) 0xFF0B0F14.toInt() else 0xFFFFFFFF.toInt(), true)
         stopBtn.gravity = Gravity.CENTER
         stopBtn.background = roundBg(pal.accent, 26)
-        stopBtn.setOnClickListener { Radio.stop() }
+        stopBtn.setOnClickListener { Radio.stop(); render() }
         stopBtn.pressScale()
         left.addView(stopBtn, LinearLayout.LayoutParams(dp(160), dp(52)).also { it.topMargin = dp(16) })
+        val pr = LinearLayout(this)
+        pr.orientation = LinearLayout.HORIZONTAL
+        pr.gravity = Gravity.CENTER
+        for (p in Radio.presets) {
+            val t = label(p.freq + "\n" + (if (p.query == "kfm") "Kfm" else "VOC"), 22f, pal.text, true)
+            t.gravity = Gravity.CENTER
+            t.background = roundBg(pal.accent and 0x00FFFFFF or 0x55000000, 20)
+            t.setOnClickListener { Radio.play(this, p); render() }
+            t.pressScale()
+            pr.addView(t, LinearLayout.LayoutParams(dp(110), dp(76)).also { it.setMargins(dp(6), 0, dp(6), 0) })
+        }
+        left.addView(pr, LinearLayout.LayoutParams(-2, -2).also { it.topMargin = dp(12) })
         val fm = label("Open FM radio app", 14f, pal.text, true)
         fm.gravity = Gravity.CENTER
         fm.background = roundBg(if (pal.dark) 0x30FFFFFF else 0x22000000, 20)
@@ -141,12 +270,12 @@ class RadioActivity : BaseActivity() {
             row.gravity = Gravity.CENTER_VERTICAL
             row.background = roundBg(if (Radio.current?.url == s.url) pal.accent and 0x00FFFFFF or 0x55000000 else pal.card, 16)
             row.setPadding(dp(14), 0, dp(8), 0)
-            row.addView(label(s.name, 17f, pal.text, true), LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(label((if (s.freq.isNotEmpty()) s.freq + "  " else "") + s.name, 17f, pal.text, true), LinearLayout.LayoutParams(0, -2, 1f))
             val x = label("\u2715", 16f, pal.sub, true)
             x.gravity = Gravity.CENTER
             x.setOnClickListener { all.removeAt(i); Radio.save(this, all); render() }
             row.addView(x, LinearLayout.LayoutParams(dp(40), dp(40)))
-            row.setOnClickListener { Radio.play(s); render() }
+            row.setOnClickListener { Radio.play(this, s); render() }
             row.pressScale()
             list.addView(row, LinearLayout.LayoutParams(-1, dp(54)).also { it.bottomMargin = dp(6) })
         }
@@ -170,8 +299,8 @@ class RadioActivity : BaseActivity() {
     private val tick = object : Runnable {
         override fun run() {
             val c = Radio.current
-            now.text = c?.name ?: "Pick a station"
-            sub.text = when (Radio.state) { "loading" -> "Connecting\u2026"; "playing" -> "Playing"; "error" -> "Could not play this station"; else -> "" }
+            now.text = c?.let { (if (it.freq.isNotEmpty()) it.freq + "  " else "") + it.name } ?: "Pick a station"
+            sub.text = when (Radio.state) { "loading" -> if (Radio.note.isEmpty()) "Connecting\u2026" else Radio.note; "playing" -> "Playing"; "error" -> Radio.note.ifEmpty { "Could not play this station" }; else -> "" }
             stopBtn.visibility = if (Radio.state == "stopped") View.GONE else View.VISIBLE
             ui.postDelayed(this, 700)
         }

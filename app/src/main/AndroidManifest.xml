@@ -3,6 +3,8 @@
 
     <uses-sdk tools:overrideLibrary="com.google.android.gms.nearby, com.google.android.gms.base, com.google.android.gms.tasks, com.google.android.gms.common, rikka.shizuku.provider, rikka.shizuku.api, rikka.shizuku.shared, rikka.shizuku.aidl, com.topjohnwu.superuser" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -76,6 +78,7 @@
         <activity android:name=".SettingsActivity" android:exported="false" android:screenOrientation="landscape" />
 
         <!-- Only exists so Android can show the current song: the user turns on "notification access" once. -->
+        <service android:name=".RadioService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <service android:name=".AudioRelayService" android:exported="false" android:foregroundServiceType="mediaProjection" />
         <activity android:name=".AudioRelayAskActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
