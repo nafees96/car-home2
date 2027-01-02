@@ -134,6 +134,15 @@ object Radio {
         return all.size
     }
 
+    /** Moves to the next or previous station (favourites first, otherwise all). */
+    fun step(c: Context, d: Int) {
+        val all = stations(c)
+        val f = favs(c)
+        val l = all.filter { it.name.lowercase() in f }.ifEmpty { all }
+        val i = l.indexOfFirst { it.name == current?.name }
+        play(c, l[((if (i < 0) 0 else i) + d + l.size) % l.size])
+    }
+
     fun play(c: Context, s: Station) {
         appCtx = c.applicationContext
         stopPlayer()

@@ -684,13 +684,7 @@ object Widgets {
                 col.addView(nm); col.addView(sb)
                 col.setOnClickListener { a.open(RadioActivity::class.java) }
                 row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                fun step(d: Int) {
-                    val all = Radio.stations(a)
-                    val f = Radio.favs(a)
-                    val l = all.filter { it.name.lowercase() in f }.ifEmpty { all }
-                    val i = l.indexOfFirst { it.name == Radio.current?.name }
-                    Radio.play(a, l[((if (i < 0) 0 else i) + d + l.size) % l.size])
-                }
+                fun step(d: Int) = Radio.step(a, d)
                 fun btn(t: String, f: () -> Unit): TextView {
                     val b = a.label(t, 22f, pal.text, true)
                     b.gravity = Gravity.CENTER

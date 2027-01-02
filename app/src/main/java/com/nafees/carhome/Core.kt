@@ -184,15 +184,46 @@ fun Context.safeStart(i: Intent, failMsg: String = "Nothing on this phone can op
 }
 
 fun Context.mediaKey(code: Int) {
-    if (NowPlaying.remote(this)) {
-        when (code) {
-            KeyEvent.KEYCODE_MEDIA_NEXT -> Link.send("next")
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> Link.send("prev")
-            KeyEvent.KEYCODE_MEDIA_PAUSE -> Link.send("pause")
-            KeyEvent.KEYCODE_MEDIA_PLAY -> Link.send("play")
-            else -> Link.send(if (Link.mediaPlaying) "pause" else "play")
+    when (NowPlaying.source(this)) {
+        NowPlaying.Src.REMOTE -> {
+            when (code) {
+                KeyEvent.KEYCODE_MEDIA_NEXT -> Link.send("next")
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> Link.send("prev")
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> Link.send("pause")
+                KeyEvent.KEYCODE_MEDIA_PLAY -> Link.send("play")
+                else -> Link.send(if (Link.mediaPlaying) "pause" else "play")
+            }
+            return
         }
-        return
+        NowPlaying.Src.RADIO -> {
+            when (code) {
+                KeyEvent.KEYCODE_MEDIA_NEXT -> Radio.step(this, 1)
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> Radio.step(this, -1)
+                else -> Radio.stop()
+            }
+            return
+        }
+        NowPlaying.Src.LOCAL -> {
+            val t = NowPlaying.controller(this)?.transportControls
+            if (t != null) {
+                val on = NowPlaying.playing(this)
+                when (code) {
+                    KeyEvent.KEYCODE_MEDIA_NEXT -> t.skipToNext()
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> t.skipToPrevious()
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> t.pause()
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> t.play()
+                    else -> if (on) t.pause() else t.play()
+                }
+                return
+            }
+        }
+        NowPlaying.Src.NONE -> {
+            // nothing playing: pressing play starts the last radio station
+            if (code == KeyEvent.KEYCODE_MEDIA_PLAY || code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                val r = Radio.current
+                if (r != null) { Radio.play(this, r); return }
+            }
+        }
     }
     val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
     am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
@@ -218,31 +249,77 @@ object Pins {
 
 /** Everything about the song that is playing, read from Android's media sessions (needs notification access once). */
 object NowPlaying {
-    fun controller(c: Context): MediaController? = try {
+    private fun sessions(c: Context): List<MediaController> = try {
         val msm = c.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
-        msm.getActiveSessions(ComponentName(c, NowPlayingService::class.java)).firstOrNull()
+        msm.getActiveSessions(ComponentName(c, NowPlayingService::class.java))
     } catch (e: Exception) {
-        null
+        emptyList()
+    }
+
+    private fun isOn(s: Int?) = s == PlaybackState.STATE_PLAYING || s == PlaybackState.STATE_BUFFERING
+
+    /** The player that is actually playing, otherwise a paused one. */
+    fun controller(c: Context): MediaController? {
+        val l = sessions(c)
+        return l.firstOrNull { isOn(it.playbackState?.state) } ?: l.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PAUSED } ?: l.firstOrNull()
     }
 
     private fun localActive(c: Context): Boolean {
         val s = controller(c)?.playbackState?.state ?: return false
-        return s == PlaybackState.STATE_PLAYING || s == PlaybackState.STATE_PAUSED || s == PlaybackState.STATE_BUFFERING
+        return isOn(s) || s == PlaybackState.STATE_PAUSED
     }
 
-    /** True when music is on the S25 (through Car Home Link) and nothing is playing on this phone. */
-    fun remote(c: Context): Boolean = !localActive(c) && Link.connected && Link.mediaTitle != null
+    enum class Src { LOCAL, RADIO, REMOTE, NONE }
 
-    fun active(c: Context): Boolean = localActive(c) || remote(c)
+    /** Decides whose music to show: what is really playing wins (this phone's players, then the radio, then the other phone); paused things come after. */
+    fun source(c: Context): Src {
+        val lc = controller(c)
+        if (isOn(lc?.playbackState?.state)) return Src.LOCAL
+        if (Radio.state == "playing" || Radio.state == "loading") return Src.RADIO
+        if (Link.connected && Link.mediaTitle != null && Link.mediaPlaying) return Src.REMOTE
+        if (localActive(c)) return Src.LOCAL
+        if (Link.connected && Link.mediaTitle != null) return Src.REMOTE
+        return Src.NONE
+    }
 
-    fun title(c: Context): String? = if (remote(c)) Link.mediaTitle else controller(c)?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-    fun artist(c: Context): String? = if (remote(c)) Link.mediaArtist else controller(c)?.metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-    fun playing(c: Context): Boolean = if (remote(c)) Link.mediaPlaying else controller(c)?.playbackState?.state == PlaybackState.STATE_PLAYING
+    /** True when the music is on the other phone (through Car Home Link). */
+    fun remote(c: Context): Boolean = source(c) == Src.REMOTE
 
-    fun duration(c: Context): Long = if (remote(c)) Link.mediaDur else (controller(c)?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L)
+    fun active(c: Context): Boolean = source(c) != Src.NONE
+
+    private fun radioTitle(): String = Radio.current?.let { (if (it.freq.isNotEmpty()) it.freq + "  " else "") + it.name } ?: "Radio"
+
+    fun title(c: Context): String? = when (source(c)) {
+        Src.REMOTE -> Link.mediaTitle
+        Src.RADIO -> radioTitle()
+        Src.LOCAL -> controller(c)?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+        Src.NONE -> null
+    }
+    fun artist(c: Context): String? = when (source(c)) {
+        Src.REMOTE -> Link.mediaArtist
+        Src.RADIO -> if (Radio.state == "loading") "Connecting\u2026" else "Live radio"
+        Src.LOCAL -> controller(c)?.metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+        Src.NONE -> null
+    }
+    fun playing(c: Context): Boolean = when (source(c)) {
+        Src.REMOTE -> Link.mediaPlaying
+        Src.RADIO -> true
+        Src.LOCAL -> isOn(controller(c)?.playbackState?.state)
+        Src.NONE -> false
+    }
+
+    fun duration(c: Context): Long = when (source(c)) {
+        Src.REMOTE -> Link.mediaDur
+        Src.LOCAL -> controller(c)?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        else -> 0L
+    }
 
     fun position(c: Context): Long {
-        if (remote(c)) return Link.position()
+        when (source(c)) {
+            Src.REMOTE -> return Link.position()
+            Src.LOCAL -> {}
+            else -> return 0L
+        }
         val st = controller(c)?.playbackState ?: return 0L
         var pos = st.position
         if (st.state == PlaybackState.STATE_PLAYING) pos += ((android.os.SystemClock.elapsedRealtime() - st.lastPositionUpdateTime) * st.playbackSpeed).toLong()
@@ -250,14 +327,20 @@ object NowPlaying {
     }
 
     fun seekTo(c: Context, ms: Long) {
-        if (remote(c)) Link.send("seek", ms) else controller(c)?.transportControls?.seekTo(ms)
+        when (source(c)) {
+            Src.REMOTE -> Link.send("seek", ms)
+            Src.LOCAL -> controller(c)?.transportControls?.seekTo(ms)
+            else -> {}
+        }
     }
 
     private var uriKey: String? = null
     private var uriBmp: Bitmap? = null
 
     fun art(c: Context): Bitmap? {
-        if (remote(c)) return Link.mediaArt
+        val src = source(c)
+        if (src == Src.REMOTE) return Link.mediaArt
+        if (src != Src.LOCAL) return null
         val md = controller(c)?.metadata ?: return null
         val direct = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
