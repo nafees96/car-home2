@@ -16,5 +16,6 @@ dependencyResolutionManagement {
 rootProject.name = "CarHome"
 include(":app")
 include(":companion")
+include(":radioaa")
 include(":hu")
 include(":contract")
