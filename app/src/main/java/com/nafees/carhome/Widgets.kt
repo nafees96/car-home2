@@ -315,6 +315,7 @@ object Widgets {
         WDef("aa", "Android Auto", listOf(Pair(1, 1), Pair(2, 1))),
         WDef("nav", "Navigate", listOf(Pair(1, 1), Pair(2, 1))),
         WDef("obd", "Car data", listOf(Pair(1, 1), Pair(2, 1))),
+        WDef("radio", "Radio (now playing)", listOf(Pair(2, 1), Pair(4, 1), Pair(2, 2))),
         WDef("switches", "Switches (lights, geyser, TV)", listOf(Pair(4, 1), Pair(2, 1), Pair(2, 2))),
         WDef("compass", "Compass & altitude", g),
         WDef("eq", "Music equalizer", listOf(Pair(2, 1), Pair(4, 1), Pair(1, 1))),
@@ -669,6 +670,45 @@ object Widgets {
             }
             "aa" -> shortcut(a, pal, "\uD83D\uDCF1", "Android Auto", "Headunit Reloaded") { a.projection() }
             "nav" -> shortcut(a, pal, "\uD83D\uDDFA\uFE0F", "Navigate", "Waze / Maps") { a.navigate() }
+            "radio" -> {
+                val card = card(a, pal)
+                val row = LinearLayout(a)
+                row.orientation = LinearLayout.HORIZONTAL
+                row.gravity = Gravity.CENTER_VERTICAL
+                val col = LinearLayout(a)
+                col.orientation = LinearLayout.VERTICAL
+                val nm = a.label("Radio", 18f, pal.text, true)
+                nm.maxLines = 1
+                val sb = a.label("Tap to choose a station", 13f, pal.sub)
+                sb.maxLines = 1
+                col.addView(nm); col.addView(sb)
+                col.setOnClickListener { a.open(RadioActivity::class.java) }
+                row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                fun step(d: Int) {
+                    val all = Radio.stations(a)
+                    val f = Radio.favs(a)
+                    val l = all.filter { it.name.lowercase() in f }.ifEmpty { all }
+                    val i = l.indexOfFirst { it.name == Radio.current?.name }
+                    Radio.play(a, l[((if (i < 0) 0 else i) + d + l.size) % l.size])
+                }
+                fun btn(t: String, f: () -> Unit): TextView {
+                    val b = a.label(t, 22f, pal.text, true)
+                    b.gravity = Gravity.CENTER
+                    b.setOnClickListener { f() }
+                    row.addView(b, LinearLayout.LayoutParams(a.dp(44), a.dp(44)))
+                    return b
+                }
+                btn("\u2039") { step(-1) }
+                val pp = btn("\u25B6") { if (Radio.state == "stopped" || Radio.state == "error") { (Radio.current ?: Radio.stations(a).first()).let { Radio.play(a, it) } } else Radio.stop() }
+                btn("\u203A") { step(1) }
+                card.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                WView(card) {
+                    val c = Radio.current
+                    nm.text = c?.let { (if (it.freq.isNotEmpty()) it.freq + "  " else "") + it.name } ?: "Radio"
+                    sb.text = when (Radio.state) { "loading" -> if (Radio.note.isEmpty()) "Connecting\u2026" else Radio.note; "playing" -> "\u25CF Live"; "error" -> "Could not play. Tap \u25B6"; else -> "Tap \u25B6 to listen" }
+                    pp.text = if (Radio.state == "stopped" || Radio.state == "error") "\u25B6" else "\u25A0"
+                }
+            }
             "switches" -> WView(Switches.view(a, pal)) {}
             "obd" -> shortcut(a, pal, "\uD83D\uDD27", "Car data", "OBD2") { a.open(ObdActivity::class.java) }
             else -> WView(card(a, pal)) {}
