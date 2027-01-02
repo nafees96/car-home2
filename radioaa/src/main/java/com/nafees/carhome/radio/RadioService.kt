@@ -56,13 +56,13 @@ class RadioService : MediaBrowserServiceCompat() {
 
     override fun onGetRoot(pkg: String, uid: Int, hints: Bundle?) = BrowserRoot("root", null)
 
-    private fun item(id: String, title: String, sub: String, browsable: Boolean): MediaBrowserCompat.MediaItem {
-        val d = MediaDescriptionCompat.Builder().setMediaId(id).setTitle(title).setSubtitle(sub).build()
+    private fun item(id: String, title: String, sub: String, browsable: Boolean, logo: String? = null): MediaBrowserCompat.MediaItem {
+        val d = MediaDescriptionCompat.Builder().setMediaId(id).setTitle(title).setSubtitle(sub).also { b -> logo?.takeIf { it.startsWith("http") }?.let { b.setIconUri(android.net.Uri.parse(it)) } }.build()
         return MediaBrowserCompat.MediaItem(d, if (browsable) MediaBrowserCompat.MediaItem.FLAG_BROWSABLE else MediaBrowserCompat.MediaItem.FLAG_PLAYABLE)
     }
 
     private fun stationItems(list: List<St>, star: Boolean) = list.map {
-        item(it.id, (if (star && Stations.isFav(this, it.id)) "\u2605 " else "") + (if (it.freq.isNotEmpty()) it.freq + "  " else "") + it.name, "Live", false)
+        item(it.id, (if (star && Stations.isFav(this, it.id)) "\u2605 " else "") + (if (it.freq.isNotEmpty()) it.freq + "  " else "") + it.name, "Live", false, it.logo)
     }.toMutableList()
 
     override fun onLoadChildren(parentId: String, result: Result<MutableList<MediaBrowserCompat.MediaItem>>) {
@@ -94,6 +94,7 @@ class RadioService : MediaBrowserServiceCompat() {
         gen++
         current = s
         retries = 0
+        Thread { if (Logos.get(this, s) != null) main.post { if (current?.id == s.id) publish() } }.start()
         if (!focus()) { note = "Another app is using the audio"; state = PlaybackStateCompat.STATE_ERROR; publish(); return }
         go(gen, false)
     }
@@ -107,7 +108,7 @@ class RadioService : MediaBrowserServiceCompat() {
             var url = s.url
             if (url.isBlank() || refresh) {
                 val u = Stations.lookup(s.name, s.freq)
-                if (u != null) url = u
+                if (u != null) url = u.url
             }
             main.post {
                 if (g != gen) return@post
@@ -182,7 +183,10 @@ class RadioService : MediaBrowserServiceCompat() {
             .addCustomAction(PlaybackStateCompat.CustomAction.Builder("fav", if (fav) "Remove favourite" else "Favourite", if (fav) R.drawable.ic_star else R.drawable.ic_star_border).build())
         if (state == PlaybackStateCompat.STATE_ERROR) b.setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, note)
         session.setPlaybackState(b.build())
+        val art = s?.let { Logos.cached(this, it) }
         session.setMetadata(MediaMetadataCompat.Builder()
+            .putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID, s?.id ?: "")
+            .also { b -> if (art != null) { b.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, art); b.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, art) } }
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, if (s == null) "Cape Radio" else (if (s.freq.isNotEmpty()) s.freq + "  " else "") + s.name)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, if (note.isNotEmpty()) note else "Live")
             .build())

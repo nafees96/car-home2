@@ -8,7 +8,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** A radio station. [url] can be empty for the presets; the stream is then looked up by [name]. */
-class St(val id: String, val name: String, val url: String, val freq: String)
+class St(val id: String, val name: String, val url: String, val freq: String, val logo: String = "")
+
+class Hit(val url: String, val logo: String)
 
 object Stations {
     private const val PREF = "cape_radio"
@@ -28,7 +30,7 @@ object Stations {
             val a = JSONArray(prefs(c).getString("list", "[]"))
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
-                out.add(St(o.getString("i"), o.getString("n"), o.optString("u"), o.optString("f")))
+                out.add(St(o.getString("i"), o.getString("n"), o.optString("u"), o.optString("f"), o.optString("l")))
             }
         } catch (e: Exception) { /* start again from the presets */ }
         if (out.isEmpty()) return presets
@@ -37,7 +39,7 @@ object Stations {
 
     private fun save(c: Context, l: List<St>) {
         val a = JSONArray()
-        for (s in l) a.put(JSONObject().put("i", s.id).put("n", s.name).put("u", s.url).put("f", s.freq))
+        for (s in l) a.put(JSONObject().put("i", s.id).put("n", s.name).put("u", s.url).put("f", s.freq).put("l", s.logo))
         prefs(c).edit().putString("list", a.toString()).apply()
     }
 
@@ -72,17 +74,18 @@ object Stations {
     private fun freqOf(name: String): String = Regex("(8[7-9]|9\\d|10[0-8])\\.\\d").find(name)?.value ?: ""
 
     /** Finds the live stream for one station by name (South Africa only), preferring the one that carries [freq] in its name. */
-    fun lookup(name: String, freq: String): String? {
+    fun lookup(name: String, freq: String): Hit? {
         val a = get("stations/search?name=${Uri.encode(name)}&country=South%20Africa&hidebroken=true&order=clickcount&reverse=true&limit=25") ?: return null
-        var best: String? = null
+        var best: Hit? = null
         val q = name.lowercase()
         for (i in 0 until a.length()) {
             val o = a.getJSONObject(i)
             val nm = o.optString("name").lowercase()
             val url = o.optString("url_resolved").ifBlank { o.optString("url") }
             if (!url.startsWith("http") || o.optInt("lastcheckok", 1) != 1 || !nm.contains(q.substringBefore(' ').ifBlank { q })) continue
-            if (freq.isNotEmpty() && nm.contains(freq)) return url
-            if (best == null) best = url
+            val hit = Hit(url, o.optString("favicon"))
+            if (freq.isNotEmpty() && nm.contains(freq)) return hit
+            if (best == null) best = hit
         }
         return best
     }
@@ -96,7 +99,7 @@ object Stations {
             if (nm.isEmpty() || !url.startsWith("http") || o.optInt("lastcheckok", 1) != 1) return
             val id = nm.lowercase()
             if (found.values.any { it.url == url }) return
-            if (!found.containsKey(id)) found[id] = St(id, nm, url, freqOf(nm))
+            if (!found.containsKey(id)) found[id] = St(id, nm, url, freqOf(nm), o.optString("favicon"))
         }
         val byState = get("stations/search?country=South%20Africa&state=Western%20Cape&hidebroken=true&order=name&limit=500")
         if (byState != null) for (i in 0 until byState.length()) add(byState.getJSONObject(i))
@@ -109,8 +112,9 @@ object Stations {
         val out = ArrayList<St>(presets)
         // keep the stream already found for a preset so it keeps working offline
         for ((i, p) in presets.withIndex()) {
-            val keep = old.firstOrNull { it.id == p.id }?.url?.ifBlank { null } ?: lookup(p.name, p.freq)
-            if (keep != null) out[i] = St(p.id, p.name, keep, p.freq)
+            val was = old.firstOrNull { it.id == p.id }
+            val hit = if (was != null && was.url.isNotBlank() && was.logo.isNotBlank()) Hit(was.url, was.logo) else lookup(p.name, p.freq)
+            if (hit != null) out[i] = St(p.id, p.name, hit.url.ifBlank { was?.url ?: "" }, p.freq, hit.logo.ifBlank { was?.logo ?: "" })
         }
         for (s in found.values) {
             if (out.any { it.id == s.id || (s.url.isNotEmpty() && it.url == s.url) }) continue
@@ -134,9 +138,9 @@ object Stations {
         val l = load(c).toMutableList()
         var changed = false
         for ((i, s) in l.withIndex()) {
-            if (s.url.isBlank() && presets.any { it.id == s.id }) {
-                val u = lookup(s.name, s.freq)
-                if (u != null) { l[i] = St(s.id, s.name, u, s.freq); changed = true }
+            if ((s.url.isBlank() || s.logo.isBlank()) && presets.any { it.id == s.id }) {
+                val h = lookup(s.name, s.freq)
+                if (h != null) { l[i] = St(s.id, s.name, s.url.ifBlank { h.url }, s.freq, s.logo.ifBlank { h.logo }); changed = true }
             }
         }
         if (changed) save(c, l)
