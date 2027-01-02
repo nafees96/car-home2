@@ -85,6 +85,55 @@ object Radio {
         return null
     }
 
+    fun favs(c: Context): Set<String> = Prefs.get(c).getStringSet("radio_fav", emptySet()) ?: emptySet()
+
+    fun toggleFav(c: Context, s: Station): Boolean {
+        val f = favs(c).toMutableSet()
+        val key = s.name.lowercase()
+        val on = if (key in f) { f.remove(key); false } else { f.add(key); true }
+        Prefs.get(c).edit().putStringSet("radio_fav", f).apply()
+        return on
+    }
+
+    private fun search(q: String): JSONArray? {
+        for (host in listOf("de1", "nl1", "at1", "fi1")) {
+            try {
+                val h = URL("https://$host.api.radio-browser.info/json/stations/search?$q").openConnection() as HttpURLConnection
+                h.connectTimeout = 5000; h.readTimeout = 9000
+                h.setRequestProperty("User-Agent", "CarHome/1.0")
+                val t = h.inputStream.bufferedReader().readText()
+                h.disconnect()
+                return JSONArray(t)
+            } catch (e: Exception) { /* next server */ }
+        }
+        return null
+    }
+
+    /** Adds every Western Cape station it can find to the saved list. Stations already saved, and ones you added, are kept. Returns the new total, or -1 with no internet. */
+    fun refreshCape(c: Context): Int {
+        val all = stations(c)
+        var got = false
+        fun take(a: JSONArray?) {
+            if (a == null) return
+            got = true
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                val nm = o.optString("name").trim()
+                val url = o.optString("url_resolved").ifBlank { o.optString("url") }
+                if (nm.isEmpty() || !url.startsWith("http") || o.optInt("lastcheckok", 1) != 1) continue
+                if (all.any { it.name.equals(nm, true) || it.url == url }) continue
+                all.add(Station(nm, url, "", Regex("(8[7-9]|9\\d|10[0-8])\\.\\d").find(nm)?.value ?: ""))
+            }
+        }
+        take(search("country=South%20Africa&state=Western%20Cape&hidebroken=true&order=name&limit=500"))
+        for (q in listOf("cape", "good hope", "bush radio", "smile 90.4", "fine music", "helderberg", "tygerberg", "heart 104.9", "radio atlantis", "bokradio"))
+            take(search("name=" + Uri.encode(q) + "&country=South%20Africa&hidebroken=true&order=clickcount&reverse=true&limit=15"))
+        if (!got) return -1
+        save(c, all)
+        Prefs.get(c).edit().putBoolean("radio_cape_done", true).apply()
+        return all.size
+    }
+
     fun play(c: Context, s: Station) {
         appCtx = c.applicationContext
         stopPlayer()
@@ -187,6 +236,9 @@ class RadioActivity : BaseActivity() {
     private lateinit var now: TextView
     private lateinit var sub: TextView
     private lateinit var stopBtn: TextView
+    private lateinit var favTab: TextView
+    private lateinit var capeBtn: TextView
+    private var onlyFav = false
 
     private fun fmApp(): String? {
         for (p in listOf("com.huawei.android.FMRadio", "com.sec.android.app.fm", "com.android.fmradio", "com.mediatek.fmradio", "com.caf.fmradio", "com.motorola.fmplayer", "com.oneplus.fmradio")) {
@@ -231,6 +283,20 @@ class RadioActivity : BaseActivity() {
             pr.addView(t, LinearLayout.LayoutParams(dp(110), dp(76)).also { it.setMargins(dp(6), 0, dp(6), 0) })
         }
         left.addView(pr, LinearLayout.LayoutParams(-2, -2).also { it.topMargin = dp(12) })
+        val tools = LinearLayout(this)
+        tools.orientation = LinearLayout.HORIZONTAL
+        tools.gravity = Gravity.CENTER
+        favTab = label("\u2605 Favourites", 14f, pal.text, true)
+        favTab.gravity = Gravity.CENTER
+        favTab.setOnClickListener { onlyFav = !onlyFav; render() }
+        favTab.pressScale()
+        tools.addView(favTab, LinearLayout.LayoutParams(dp(130), dp(38)).also { it.setMargins(dp(4), 0, dp(4), 0) })
+        capeBtn = label("Update Cape stations", 14f, pal.text, true)
+        capeBtn.gravity = Gravity.CENTER
+        capeBtn.setOnClickListener { updateCape() }
+        capeBtn.pressScale()
+        tools.addView(capeBtn, LinearLayout.LayoutParams(dp(170), dp(38)).also { it.setMargins(dp(4), 0, dp(4), 0) })
+        left.addView(tools, LinearLayout.LayoutParams(-2, -2).also { it.topMargin = dp(10) })
         val fm = label("Open FM radio app", 14f, pal.text, true)
         fm.gravity = Gravity.CENTER
         fm.background = roundBg(if (pal.dark) 0x30FFFFFF else 0x22000000, 20)
@@ -261,20 +327,42 @@ class RadioActivity : BaseActivity() {
         return root
     }
 
+    private fun updateCape() {
+        toast("Finding Western Cape stations\u2026")
+        Thread {
+            val n = Radio.refreshCape(this)
+            runOnUiThread { if (n < 0) toast("No internet, try again") else toast("$n stations saved"); render() }
+        }.start()
+    }
+
     private fun render() {
         list.removeAllViews()
         val all = Radio.stations(this)
-        for ((i, s) in all.withIndex()) {
+        val f = Radio.favs(this)
+        favTab.text = if (onlyFav) "Show all" else "\u2605 Favourites"
+        favTab.background = roundBg(if (onlyFav) pal.accent and 0x00FFFFFF or 0x66000000 else (if (pal.dark) 0x30FFFFFF else 0x22000000), 19)
+        capeBtn.background = roundBg(if (pal.dark) 0x30FFFFFF else 0x22000000, 19)
+        val shown = all.filter { !onlyFav || it.name.lowercase() in f }
+            .sortedWith(compareByDescending<Radio.Station> { it.name.lowercase() in f }.thenBy { Radio.presets.indexOfFirst { p -> p.query == it.query && it.query.isNotEmpty() }.let { i -> if (i < 0) 99 else i } })
+        if (shown.isEmpty()) list.addView(label(if (onlyFav) "No favourites yet. Tap the star next to a station." else "No stations", 15f, pal.sub))
+        for (s in shown) {
             val row = LinearLayout(this)
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
-            row.background = roundBg(if (Radio.current?.url == s.url) pal.accent and 0x00FFFFFF or 0x55000000 else pal.card, 16)
-            row.setPadding(dp(14), 0, dp(8), 0)
+            row.background = roundBg(if (Radio.current?.name == s.name) pal.accent and 0x00FFFFFF or 0x55000000 else pal.card, 16)
+            row.setPadding(dp(14), 0, dp(4), 0)
             row.addView(label((if (s.freq.isNotEmpty()) s.freq + "  " else "") + s.name, 17f, pal.text, true), LinearLayout.LayoutParams(0, -2, 1f))
-            val x = label("\u2715", 16f, pal.sub, true)
-            x.gravity = Gravity.CENTER
-            x.setOnClickListener { all.removeAt(i); Radio.save(this, all); render() }
-            row.addView(x, LinearLayout.LayoutParams(dp(40), dp(40)))
+            val isFav = s.name.lowercase() in f
+            val st = label(if (isFav) "\u2605" else "\u2606", 22f, if (isFav) pal.accent else pal.sub, true)
+            st.gravity = Gravity.CENTER
+            st.setOnClickListener { Radio.toggleFav(this, s); render() }
+            row.addView(st, LinearLayout.LayoutParams(dp(46), dp(46)))
+            if (s.query.isEmpty()) {
+                val x = label("\u2715", 16f, pal.sub, true)
+                x.gravity = Gravity.CENTER
+                x.setOnClickListener { val l = Radio.stations(this); l.removeAll { it.name == s.name && it.url == s.url }; Radio.save(this, l); render() }
+                row.addView(x, LinearLayout.LayoutParams(dp(40), dp(40)))
+            }
             row.setOnClickListener { Radio.play(this, s); render() }
             row.pressScale()
             list.addView(row, LinearLayout.LayoutParams(-1, dp(54)).also { it.bottomMargin = dp(6) })
@@ -306,5 +394,9 @@ class RadioActivity : BaseActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); ui.post(tick) }
+    override fun onResume() {
+        super.onResume()
+        ui.post(tick)
+        if (!Prefs.get(this).getBoolean("radio_cape_done", false)) Thread { Radio.refreshCape(this); runOnUiThread { render() } }.start()
+    }
 }
